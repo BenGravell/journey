@@ -1,4 +1,4 @@
-"""Discrete Simple Policy Optimization, Xie et al., https://arxiv.org/abs/2401.16025v9."""
+"""Continuous Simple Policy Optimization, Xie et al., https://arxiv.org/abs/2401.16025v9."""
 
 import numpy as np
 import torch
@@ -19,8 +19,8 @@ class SPO(PPO):
     """Use SB3's PPO rollout collection and GAE with the SPO policy objective."""
 
     def train(self):
-        if not isinstance(self.action_space, spaces.Discrete):
-            raise TypeError("Journey SPO supports discrete actions")
+        if not isinstance(self.action_space, spaces.Box):
+            raise TypeError("Journey SPO supports continuous actions")
         if self.clip_range_vf is not None:
             raise ValueError("Value clipping is unsupported")
         self.policy.set_training_mode(True)
@@ -31,7 +31,7 @@ class SPO(PPO):
             stop = False
             for batch in self.rollout_buffer.get(self.batch_size):
                 values, logp, entropy = self.policy.evaluate_actions(
-                    batch.observations, batch.actions.long().flatten()
+                    batch.observations, batch.actions
                 )
                 advantage = batch.advantages
                 if self.normalize_advantage and advantage.numel() > 1:

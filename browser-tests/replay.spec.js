@@ -1,12 +1,10 @@
 import { test, expect } from '@playwright/test';
-import { createSimulation } from 'journey';
+import { readFileSync } from 'node:fs';
 
 test('load a failed policy episode and return to the live expert', async ({ page }) => {
-  const sim = createSimulation({ seed: 23, maxSteps: 50 });
-  for (let i = 0; i < 50; i++) {
-    if (sim.step('a:0:3').terminated) break;
-  }
-  const recording = sim.recording();
+  const recording = JSON.parse(
+    readFileSync(new URL('../tests/story-collision.json', import.meta.url)),
+  );
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('./');

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { createSimulation } from '../src/episode.js';
+import { createSimulation, replay } from '../src/episode.js';
 import { routeTrip, snapRoad } from '../src/features/planner/city.js';
 import {
   customRoute,
@@ -18,13 +18,21 @@ function frame(ego, action, reason, contacts = []) {
 }
 
 function episode(collision) {
-  const sim = createSimulation(collision ? { seed: 23 } : {});
+  if (collision) {
+    const log = JSON.parse(readFileSync(new URL('../tests/story-collision.json', import.meta.url)));
+    const rows = [];
+    replay(log, (o) =>
+      rows.push(frame(o.ego, log.actions[o.tick - 1] ?? null, o.reason, o.collisions)),
+    );
+    return rows;
+  }
+  const sim = createSimulation();
   const rows = [frame(sim.observe().ego, null, null)];
   while (!rows.at(-1)[1]) {
-    const { action, observation: o } = sim.step(collision ? 'a:0:3' : 'expert');
+    const { action, observation: o } = sim.step('expert');
     rows.push(frame(o.ego, action, o.reason, o.collisions));
   }
-  assert.equal(rows.at(-1)[1], collision ? 'collision' : 'arrival');
+  assert.equal(rows.at(-1)[1], 'arrival');
   return rows;
 }
 

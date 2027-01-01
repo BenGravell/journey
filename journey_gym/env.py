@@ -1,179 +1,155 @@
-"""Single-ego driving task using Journey's original simulator."""
+"""Gymnasium bindings for the same C planner used by RLtools."""
 
-import math
-from typing import ClassVar
+import ctypes as ct
+import hashlib
+import json
+import os
+from functools import lru_cache
+from pathlib import Path
 
 import gymnasium as gym
 import numpy as np
-from gymnasium import spaces
 
-from .bridge import Bridge
-
-ACTIONS = (
-    "brake",
-    "a:0:-3",
-    "a:0:-1",
-    "a:0:0",
-    "a:0:1",
-    "a:0:2",
-    "a:0:3",
-    "a:-2:0",
-    "a:-2:1",
-    "a:-4:0",
-    "q:0:0:p4:0.14",
-    "q:-2:0:p4:0.14",
+TASK = "Journey-v0"
+ROOT = Path(
+    os.environ.get("JOURNEY_NATIVE_DIR", Path(__file__).resolve().parents[1] / "build/native")
 )
-COAST = ACTIONS.index("a:0:0")
-NEIGHBORS = 8
-SIZE = 6 + 5 * 6 + NEIGHBORS * 7 + len(ACTIONS)
+REASONS = ("running", "collision", "arrival", "timeout")
 
 
-def encode(obs, mask):
-    ego = obs["ego"]
-    c, s = math.cos(ego["heading"]), math.sin(ego["heading"])
-
-    def relative(point):
-        x, y = point["x"] - ego["x"], point["y"] - ego["y"]
-        angle = point["heading"] - ego["heading"]
-        return [(c * x + s * y) / 100, (c * y - s * x) / 30, math.cos(angle), math.sin(angle)]
-
-    features = [
-        ego["speed"] / 35,
-        ego["lateral"] / 10,
-        ego["longitudinalAcceleration"] / 6,
-        ego["lateralAcceleration"] / 6,
-        obs["speedLimit"] / 35,
-        obs["remaining"] / 5500,
-    ]
-    for point in obs["route"]:
-        features.extend([*relative(point), point["lanes"] / 5, point["speedLimit"] / 35])
-
-    def distance(actor):
-        return ((actor["x"] - ego["x"]) ** 2 + (actor["y"] - ego["y"]) ** 2, str(actor["id"]))
-
-    actors = sorted(obs["actors"], key=distance)[:NEIGHBORS]
-    for actor in actors:
-        features.extend(
-            [1, actor["kind"] == "pedestrian", *relative(actor), actor.get("speed", 0) / 35]
-        )
-    features.extend([0] * (7 * (NEIGHBORS - len(actors))))
-    return np.clip(np.asarray(features + mask, dtype=np.float32), -1, 1)
+@lru_cache
+def atlas():
+    meta = json.loads((ROOT / "stockholm.json").read_text())
+    raw = (ROOT / "stockholm.bin").read_bytes()
+    if hashlib.sha256(raw).hexdigest() != meta["hash"]:
+        raise ValueError("Graph hash mismatch")
+    return meta, np.frombuffer(raw, np.float64)
 
 
-def rewards(before, after, invalid):
-    ego = after["ego"]
-    return {
-        "progress": (ego["station"] - before["ego"]["station"]) / 2,
-        "overspeed": -0.10 * max(0, ego["speed"] - after["speedLimit"]),
-        "comfort": -0.005
-        * (ego["longitudinalAcceleration"] ** 2 + ego["lateralAcceleration"] ** 2),
-        "invalid": -0.5 * invalid,
-        "arrival": 100.0 * (after["reason"] == "arrival"),
-        "collision": -100.0 * (after["reason"] == "collision"),
-    }
+@lru_cache
+def library():
+    atlas()
+    lib = ct.CDLL(str(ROOT / ("frenet.dll" if os.name == "nt" else "frenet.so")))
+    p, i, u = ct.c_void_p, ct.c_int, ct.c_uint
+    for name, result, args in [
+        ("load", i, [ct.c_char_p]),
+        ("new", p, [u]),
+        ("free", None, [p]),
+        ("reset", i, [p, i, u, p]),
+        ("route", i, [p, p, i, u, i, i, p]),
+        ("start", i, [p]),
+        ("seed", u, [p]),
+        ("frame", None, [p, p]),
+        ("step", ct.c_float, [p, p, p, p]),
+    ]:
+        fn = getattr(lib, "fr_" + name)
+        fn.argtypes = args
+        fn.restype = result
+    if not lib.fr_load(os.fsencode(ROOT / "stockholm.bin")):
+        raise RuntimeError("Rebuild the Stockholm simulator with python -m native.build")
+    return lib
 
 
 class JourneyEnv(gym.Env):
-    metadata: ClassVar[dict] = {"render_modes": []}
+    """Use record=True to keep complete frames for deterministic replay."""
 
-    def __init__(self, *, legs=(0,), max_steps=10000, bridge=None, slot=0):
-        self.legs = tuple(legs)
-        if not self.legs or any(type(i) is not int or not 0 <= i < 12 for i in self.legs):
-            raise ValueError("legs must contain Stockholm indices from 0 to 11")
-        if type(max_steps) is not int or max_steps < 1:
-            raise ValueError("max_steps must be a positive integer")
-        self.max_steps = max_steps
-        self.slot = slot
-        self.action_space = spaces.Discrete(len(ACTIONS))
-        self.observation_space = spaces.Box(-1, 1, shape=(SIZE,), dtype=np.float32)
-        self._own = bridge is None
-        self._bridge = bridge
-        self._obs = None
+    def __init__(self, record=False):
+        self.action_space = gym.spaces.Box(-1, 1, (10,), np.float32)
+        self.observation_space = gym.spaces.Box(-np.inf, np.inf, (200,), np.float32)
+        self.lib = library()
+        self.world = None
+        self.done = True
+        self.record = record
+        self.frame = np.empty(56, np.float64)
 
-    def _call(self, op, **args):
-        if self._bridge is None:
-            self._bridge = Bridge(ACTIONS)
-        return self._bridge.batch([dict(slot=self.slot, op=op, **args)])[0]
+    def close(self):
+        if self.world:
+            self.lib.fr_free(self.world)
+            self.world = None
+        self.done = True
 
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
         opts = options or {}
-        if set(opts) - {"leg", "traffic_seed"}:
-            raise ValueError("Unknown reset option")
-        leg = opts.get("leg", int(self.np_random.choice(self.legs)))
-        traffic_seed = opts.get("traffic_seed", int(self.np_random.integers(2**32)))
-        self._config = {"leg": leg, "seed": traffic_seed, "maxSteps": self.max_steps}
-        reply = self._call("reset", config=self._config)
-        self._obs, self._mask = reply["observation"], reply["mask"]
-        self._start = self._obs["ego"]["station"]
-        return encode(self._obs, self._mask), self._info()
-
-    def _info(self):
-        return {
-            "leg": self._config["leg"],
-            "traffic_seed": self._config["seed"],
-            "action_mask": self.action_masks(),
-            "reason": self._obs["reason"],
-            "collisions": list(self._obs["collisions"]),
-            "seconds": self._obs["time"],
-            "distance_m": self._obs["ego"]["station"] - self._start,
-        }
-
-    def action_masks(self):
-        if self._obs is None:
-            raise gym.error.ResetNeeded()
-        return np.asarray(self._mask, dtype=bool)
-
-    def _command(self, action):
-        if self._obs is None or self._obs["reason"]:
-            raise gym.error.ResetNeeded("Call reset before stepping")
-        if not self.action_space.contains(action):
-            raise ValueError("Action outside discrete space")
-        index = int(action)
-        if not self._mask[index]:
-            index = COAST if self._mask[COAST] else 0
-        return {"op": "step", "slot": self.slot, "id": ACTIONS[index]}
-
-    def _accept(self, reply, requested):
-        invalid = requested != "expert" and requested != reply["action"]
-        obs = reply["observation"]
-        terms = rewards(self._obs, obs, invalid)
-        self._obs, self._mask = obs, reply["mask"]
-        info = self._info()
-        info.update(
-            action_id=reply["action"],
-            invalid_action=invalid,
-            rewards=terms,
-            acceleration=math.hypot(
-                obs["ego"]["longitudinalAcceleration"], obs["ego"]["lateralAcceleration"]
-            ),
+        route = opts.get("route")
+        traffic = opts.get(
+            "traffic_seed", seed if seed is not None else int(self.np_random.integers(2**32))
         )
-        return (
-            encode(obs, self._mask),
-            sum(terms.values()),
-            reply["terminated"],
-            reply["truncated"],
-            info,
+        if not isinstance(traffic, int) or not 0 <= traffic < 2**32:
+            raise ValueError("Expected uint32 traffic_seed")
+        self.close()
+        self.world = self.lib.fr_new(traffic)
+        if not self.world:
+            raise MemoryError()
+        obs = np.empty(200, np.float32)
+        extra = {}
+        n = atlas()[0]["edges"]
+        if route is None:
+            start = opts.get("start", -1)
+            if (
+                not isinstance(start, int)
+                or not -1 <= start < n
+                or "vehicle" in opts
+                or "horizon" in opts
+            ):
+                raise ValueError("Invalid start or missing route")
+            ok = self.lib.fr_reset(self.world, start, traffic, obs.ctypes.data)
+        else:
+            horizon = opts.get("horizon", 600)
+            vehicle = opts.get("vehicle", "car")
+            if (
+                not 1 <= len(route) <= 2048
+                or any(not isinstance(i, int) or not 0 <= i < n for i in route)
+                or vehicle not in ("car", "van")
+                or not isinstance(horizon, int)
+                or not 1 <= horizon <= 36000
+            ):
+                raise ValueError("Invalid itinerary")
+            ids = np.array(route, dtype=np.int32)
+            ok = self.lib.fr_route(
+                self.world,
+                ids.ctypes.data,
+                len(ids),
+                traffic,
+                horizon,
+                vehicle == "van",
+                obs.ctypes.data,
+            )
+            extra = dict(route=list(route), vehicle=vehicle, horizon=horizon)
+        if not ok:
+            raise ValueError("Invalid route or turn")
+        config = dict(
+            start=self.lib.fr_start(self.world), seed=self.lib.fr_seed(self.world), **extra
         )
+        self.log = dict(task=TASK, graph=atlas()[0]["hash"], config=config, actions=[], frames=[])
+        self.done = False
+        return obs, config.copy()
 
     def step(self, action):
-        command = self._command(action)
-        return self._accept(self._bridge.batch([command])[0], ACTIONS[int(action)])
-
-    def step_expert(self):
-        self._command(0)
-        return self._accept(self._call("step", id="expert"), "expert")
+        if self.done:
+            raise gym.error.ResetNeeded("Call reset before stepping")
+        a = np.ascontiguousarray(action, dtype=np.float32)
+        if not self.action_space.contains(a):
+            raise ValueError("Expected ten actions in [-1,1]")
+        obs = np.empty(200, np.float32)
+        reason = ct.c_int()
+        reward = self.lib.fr_step(self.world, a.ctypes.data, obs.ctypes.data, ct.byref(reason))
+        self.lib.fr_frame(self.world, self.frame.ctypes.data)
+        code = reason.value
+        self.done = bool(code)
+        if self.record:
+            self.log["actions"].append(a.tolist())
+            self.log["frames"].append(self.frame.tolist())
+        info = dict(
+            reason=REASONS[code],
+            progress=float(self.frame[2]),
+            edge=int(self.frame[7]),
+            contact=int(self.frame[9]),
+            adjusted=bool(self.frame[11]),
+        )
+        return obs, reward, code in (1, 2), code == 3, info
 
     def recording(self):
-        if self._obs is None:
-            raise gym.error.ResetNeeded()
-        return self._call("record")
-
-    def replay(self, log):
-        return self._call("replay", log=log)
-
-    def close(self):
-        if self._own and self._bridge is not None:
-            self._bridge.close()
-            self._bridge = None
-        self._obs = None
+        if not self.record or not self.done or not self.world:
+            raise RuntimeError("Finish an episode with record=True first")
+        return self.log

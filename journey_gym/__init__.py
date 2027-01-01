@@ -1,9 +1,8 @@
-"""Journey's headless Stockholm driving task."""
+"""Continuous Journey trajectory planning."""
 
 from gymnasium.envs.registration import register
 
-from .env import ACTIONS, JourneyEnv
+from .env import TASK, JourneyEnv
 
-register(id="Journey/Stockholm-v0", entry_point="journey_gym:JourneyEnv")
-
-__all__ = ["ACTIONS", "JourneyEnv"]
+register(id=TASK, entry_point="journey_gym:JourneyEnv")
+__all__ = ["TASK", "JourneyEnv"]

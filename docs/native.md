@@ -1,3 +1,5 @@
+> Historical experiment. The discrete tasks, checkpoints and commands on this page are retired. See [current training](training.md).
+
 # Phase 7 • Stockholm on PufferLib 5
 
 The prototype runs a single lane-following scenario with a C transition shared by the [PufferLib environment](../native/journey.h), [SB3 batch driver](../native/batch.py) and [WebAssembly probe](../native/wasm.c). Production JavaScript, the web package and the recording schema are unchanged. No native compiler or Python dependency is required to deploy the story.

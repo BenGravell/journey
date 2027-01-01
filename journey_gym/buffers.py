@@ -2,24 +2,20 @@
 
 import numpy as np
 
-from .bridge import make_bridge
-from .env import ACTIONS, JourneyEnv
+from .env import JourneyEnv
 
 
 class DrivingBatch:
     """One independent Journey world per agent, with same-step autoreset."""
 
-    def __init__(self, count=4, *, workers=1, buf=None, seed=None, **options):
+    def __init__(self, count=4, *, buf=None, seed=None, **options):
         self.num_agents = count
         self.seed_on_reset = seed
-        self.worlds = [JourneyEnv(slot=i, **options) for i in range(count)]
+        self.worlds = [JourneyEnv(**options) for _ in range(count)]
         if count < 1:
             raise ValueError("count must be positive")
         self.set_spaces(self.worlds[0])
         super().__init__(buf)
-        self.bridge = make_bridge(ACTIONS, count, workers)
-        for world in self.worlds:
-            world._bridge = self.bridge
 
     def reset(self, seed=None):
         if seed is None:
@@ -35,12 +31,17 @@ class DrivingBatch:
         return self.observations, []
 
     def step(self, actions):
-        indices = self.indices(np.asarray(actions))
-        commands = [world._command(a) for world, a in zip(self.worlds, indices, strict=True)]
-        replies = self.bridge.batch(commands)
+
+        actions = np.asarray(actions, dtype=np.float32)
+        if (
+            actions.shape != (self.num_agents, 10)
+            or not np.isfinite(actions).all()
+            or np.any(np.abs(actions) > 1)
+        ):
+            raise ValueError("Expected ten bounded controls per agent")
         infos = []
-        for i, (world, reply) in enumerate(zip(self.worlds, replies, strict=True)):
-            obs, reward, terminated, truncated, info = world._accept(reply, ACTIONS[indices[i]])
+        for i, world in enumerate(self.worlds):
+            obs, reward, terminated, truncated, info = world.step(actions[i])
             self.rewards[i] = reward
             self.returns[i] += reward
             self.terminals[i] = terminated
@@ -50,7 +51,7 @@ class DrivingBatch:
                     {
                         "agent": i,
                         "return": float(self.returns[i]),
-                        "distance_m": info["distance_m"],
+                        "distance_m": info["progress"],
                         "collision": int(info["reason"] == "collision"),
                     }
                 )
@@ -62,4 +63,3 @@ class DrivingBatch:
     def close(self):
         for world in self.worlds:
             world.close()
-        self.bridge.close()

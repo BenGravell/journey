@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stockholm · Journey replay</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:3vh 4vw;background:#09171e;color:#eff8f5;max-width:1280px;font:16px system-ui}
+header,footer,nav{display:flex;align-items:center;gap:16px;flex-wrap:wrap}header,footer{justify-content:space-between}
+h1{font-size:clamp(22px,4vw,36px);font-weight:550;letter-spacing:-.04em;margin:8px 0}
+small,footer,output{color:#a7c3ca;font-size:13px}small{letter-spacing:.18em}
+canvas{width:100%;height:auto;background:#102732;border:1px solid #26404c;border-radius:12px;margin:18px 0}
+button,label{color:inherit;background:#183642;border:1px solid #35535d;border-radius:8px;padding:10px 16px;cursor:pointer;font:inherit}
+button:first-child{background:#75ecc7;color:#09171e;min-width:85px}
+input[type=range]{accent-color:#75ecc7;min-width:150px;flex:1}
+footer{margin-top:20px}a{color:inherit}output{font-variant-numeric:tabular-nums}strong{color:#75ecc7}
+</style>
+<header><div><small>JOURNEY &nbsp; / &nbsp; NATIVE REPLAY</small><h1>Stockholm</h1></div>
+<label>Open recording<input type="file" accept=".json" hidden></label></header>
+<output id="status">Loading road graph…</output>
+<canvas width="1500" height="760" aria-label="Stockholm road network and recorded route"></canvas>
+<nav><button id="play">Play</button><button id="zoom">Full atlas</button><input id="seek" aria-label="Replay tick" type="range" min="0" value="0"><output id="stats"></output></nav>
+<footer><span><strong>Mint</strong> route · White ego · Amber vehicles · Coral occupied crossing</span>
+<span><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> · Trafikverket NVDB</span></footer>
+<script type="module">
+/*REFERENCE*/
+const meta=/*GRAPH*/;
+const get=id=>document.getElementById(id);
+const status=get('status'),seek=get('seek'),play=get('play'),zoom=get('zoom');
+const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d');
+const layer=document.createElement('canvas');layer.width=canvas.width;layer.height=canvas.height;
+const background=layer.getContext('2d');
+async function unpack(text){
+ const bytes=Uint8Array.from(atob(text),x=>x.charCodeAt(0));
+ return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+}
+const data=new Float64Array(await unpack('GRAPH_BYTES'));
+const {instance:{exports:wasm}}=await WebAssembly.instantiate(await unpack('WASM_BYTES'),{env:{fmin:Math.min,fmax:Math.max,}});
+new Float64Array(wasm.memory.buffer,wasm.data(),data.length).set(data);
+let log,sim,timer,wide=false,point;
+function map(){
+ const xs=sim.path.map(e=>e.x),ys=sim.path.map(e=>e.y),last=sim.path.at(-1);
+ xs.push(last.x+last.dx*last.len);ys.push(last.y+last.dy*last.len);
+ const mid=a=>(Math.min(...a)+Math.max(...a))/2,span=a=>Math.max(...a)-Math.min(...a);
+ const cx=wide?meta.bounds.x:mid(xs),cy=wide?meta.bounds.y:mid(ys);
+ const scale=wide?340/meta.bounds.radius:Math.min(1350/(span(xs)+65),660/(span(ys)+65));
+ point=(x,y)=>[750+scale*(x-cx),380-scale*(y-cy)];
+ background.clearRect(0,0,1500,760);
+ background.beginPath();
+ for(let i=0;i<meta.edges*meta.stride;i+=meta.stride){
+  const [x,y]=point(data[i],data[i+1]),len=scale*data[i+4];
+  if(x+len<0||x-len>1500||y+len<0||y-len>760)continue;
+  background.moveTo(x,y);background.lineTo(x+len*data[i+2],y-len*data[i+3]);
+ }
+ background.strokeStyle='#355360';background.lineWidth=wide?1:Math.max(2,scale*4);background.stroke();
+ background.beginPath();
+ for(const e of sim.path){background.moveTo(...point(e.x,e.y));background.lineTo(...point(e.x+e.len*e.dx,e.y+e.len*e.dy));}
+ background.strokeStyle='#75ecc7';background.lineWidth=wide?4:6;background.stroke();
+}
+function draw(){
+ const f=log.frames[+seek.value];
+ ctx.clearRect(0,0,1500,760);ctx.drawImage(layer,0,0);
+ function dot(x,y,r,color){ctx.fillStyle=color;ctx.beginPath();ctx.arc(...point(x,y),r,0,Math.PI*2);ctx.fill();}
+ if(!wide){
+  const plan=sim.plans[+seek.value];
+  if(plan){
+   ctx.beginPath();ctx.moveTo(...point(f[0],f[1]));
+   for(let j=plan.age+1;j<=50;j++){
+    const s=plan.long(j/10).p,d=plan.lat(j/10).p,e=sim.at(s);
+    if(s>f[13])break;
+    ctx.lineTo(...point(e.x+(s-e.begin)*e.dx-d*e.dy,e.y+(s-e.begin)*e.dy+d*e.dx));
+   }
+   ctx.strokeStyle='#c398ff';ctx.lineWidth=7;ctx.stroke();
+  }
+  for(const e of sim.path)if(sim.hazard(e,f[6]-1))dot(e.x+e.len*e.dx,e.y+e.len*e.dy,9,'#ff746f');
+  for(let i=16;i<40;i+=3){
+   const s=f[i],e=sim.at(s),offset=f[i+2];
+   if(s<f[13])dot(e.x+(s-e.begin)*e.dx-offset*e.dy,e.y+(s-e.begin)*e.dy+offset*e.dx,9,'#f3b95d');
+  }
+ }
+ dot(f[0],f[1],wide?7:13,'white');
+ get('stats').textContent=(f[6]/10).toFixed(1)+' s · '+f[2].toFixed(1)+' m · '+(f[3]*3.6).toFixed(0)+' km/h';
+}
+function pause(){clearInterval(timer);timer=null;play.textContent='Play';}
+function openLog(record){
+ pause();
+ const tested=verify(meta,data,record,wasm);
+ sim=tested;log=record;
+ seek.max=log.frames.length-1;seek.value=0;
+ status.textContent='Verified · Seed '+log.config.seed+' · '+log.frames.length+' ticks · '+['','Collision','Arrival','Time limit'][log.frames.at(-1)[8]];
+ map();draw();
+}
+seek.oninput=()=>{pause();draw();};
+zoom.onclick=()=>{wide=!wide;zoom.textContent=wide?'Route':'Full atlas';map();draw();};
+play.onclick=()=>{
+ if(timer)return pause();
+ if(seek.value===seek.max)seek.value=0;
+ play.textContent='Pause';
+ timer=setInterval(()=>{seek.value=Number(seek.value)+1;draw();if(seek.value===seek.max)pause();},100);
+};
+document.querySelector('input[type=file]').onchange=async e=>{
+ try{openLog(JSON.parse(await e.target.files[0].text()));}catch(error){status.textContent=error.message;}
+};
+openLog(/*POLICY*/);
+</script>
+</html>

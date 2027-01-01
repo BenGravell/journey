@@ -28,13 +28,15 @@ jobs:
       - run: npm run test:traces
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      - name: Compile the PufferLib CPU environment and WebAssembly probe
+      - name: Compile the Legendre CPU simulator and WebAssembly replay
         run: python -m native.build --wasm
+      - name: Train, reload and replay a continuous RLtools actor
+        run: python -m native.rltools --steps 8192 --out runs/ci-frenet
       - run: npm run test:browser
       - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - run: python -m pip install -e ".[train,atlas]"
       - run: python -m unittest discover -s tests -v
-      - run: python -m unittest native.test_batch native.test_freeway -v
+      - run: python -m unittest native.test_frenet -v
       - run: python -m unittest discover -s atlas-tests -v
       - name: Fetch the story's exported dictionary
         uses: actions/checkout@v4

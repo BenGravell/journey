@@ -1,6 +1,6 @@
 # Journey as a standalone driving simulator
 
-Proposal based on Kinegami at `204f907`. Package names below are illustrative.
+Current direction — [continuous Legendre–Frenet planning](frenet.md). The [training guide](training.md) supersedes prior experiments and commands in this log. Kinegami continues using the story expert.
 
 ## Migration log
 
@@ -13,7 +13,11 @@ Journey owns the viewer, simulation, training adapters and atlas. Kinegami owns 
 - [x] Prototype native batched simulation with PufferLib in Phase 7.
 - [x] Extend the native task to reactive traffic, multiple seeds and lane changes in [Phase 8](#phase-8-reactive-traffic-and-lane-changes).
 
-- [ ] Benchmark CPU learner efficiency and driving quality in [Phase 9](#phase-9-cpu-training-and-policy-evaluation).
+- [x] Benchmark CPU learner efficiency and driving quality in [Phase 9](#phase-9-cpu-training-and-policy-evaluation).
+- [x] Run a native training curriculum across the [Stockholm atlas](#phase-10-stockholm-atlas).
+- [x] Generate continuous Frenet trajectories in C and train with [RLtools PPO](frenet.md).
+
+- [x] Replace the discrete training tasks and public action menu with a single continuous simulator, graph geometry, reactive forecasts and deterministic browser playback.
 
 ## Original design
 
@@ -174,4 +178,30 @@ Determine whether faster training produces better driving within a fixed CPU tim
 
 **Acceptance.** Publish reproducible commands and per-seed results. Change the defaults only if a repeatable speed gain preserves held-out safety, progress and comfort. Document inconclusive comparisons and retain the baseline when results vary across seeds.
 
-**Later scope.** Extend the validated road and horizon, then introduce scheduled traffic lane changes and additional route segments. Version any changed task or policy interface and require deterministic replay parity before expanding training.
+### Phase 9 results
+
+[Matched experiments](stockholm-training.md) ran alongside Phase 10. Forty-two training runs covered three seeds, two tasks and both learners. At 128 worlds and four threads, median PPO throughput was 25,184 steps/s on Freeway-v2 and 28,676 on Stockholm-v1. The city learner spent about 71% of training time updating weights. Driving quality was inconsistent, so keep the existing defaults. The [per-seed results](stockholm-training.csv) include actual optimizer counts and time to the first qualifying checkpoint.
+
+## Phase 10 Stockholm atlas
+
+Stockholm-v1 uses the complete directed atlas, legal turns, point-to-point routing, traffic following and scheduled lane changes. It supports seeded 60-second trips, longer custom itineraries, car and van acceleration profiles and a separate offline replay viewer. Native, JS and WASM replay agreed on 187 recordings. This is a route-following approximation. Timed crossing occupancy models pedestrians, cyclists and cross traffic. Independent crossing agents, road-specific roundabout priority and full production simulator physics remain open.
+
+The exhaustive check stepped all 110,509 directed starts. PPO trained on all 110,501 non-held-out starts and continued for another 1,048,576 transitions. It still collided on six of eight held-out routes. Reaching a location during training does not mean the policy learned to drive it.
+
+### Next experiments
+
+Keep the held-out trips fixed. Add advance warning of crossing occupancy, test collision-avoidance rewards against coasting and the privileged preview controller, and record safety and progress by road type. Repeat the curriculum across seeds before recommending a learned driver. Expand intersections and merging with independent agents while keeping the graph version and parity checks explicit.
+
+## Phase 11 continuous trajectory planning
+
+[Frenet-v1](frenet.md) connects RLtools PPO to a C11 pair of longitudinal and lateral quintics. The four-dimensional actor replans at 10 Hz. A C++ adapter handles the RLtools interface and actor persistence. The offline viewer checks both the JavaScript trajectory equations and the C kernel compiled to WASM.
+
+Three CPU runs reached a median 11,012 training transitions/s. The policies collided on 22 of 30 evaluation drives.
+
+## Phase 12 continuous-only development
+
+Keep the environment ID `Journey-v0` fixed throughout pre-development, including changes to planning, observations and rewards. Track any file format revisions separately. See the [gap analysis](frenet.md#capabilities-still-missing) for the differences from the previous environments. The story still owns its interactive expert experience through Journey's viewer and motion exports.
+
+1. Address stalling first. Compare held-out progress, time stopped, collisions, arrival, reward and projection rates against coast and braking. Repeat across seeds before promoting a policy.
+2. Model opposing traffic and legal travel direction, then add oriented collision checks, explicit crossing actors and denser boundary sampling. Measure coverage against the expert on matched situations.
+3. Profile forecast cost and learner latency separately. Restore native parallel evaluation and curriculum sweeps for the continuous model. Keep the CPU path primary and optional accelerators isolated to backend settings.

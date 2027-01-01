@@ -80,16 +80,17 @@ function checkpoint({ tick, ego, reason, actors }) {
 }
 
 export function createSimulation(options) {
-  const paths = new Map();
-  let config, state, reason, history, checkpoints, choices, menu;
+  return episode(options, false);
+}
+
+function episode(options, playback) {
+  let config, state, reason, history, checkpoints;
 
   function reset(next = config) {
     config = configuration(next);
     const initial = startMission(config.leg, 'stockholm', undefined, config.seed);
     setEmergencyMode(initial.ego, initial.road, config.emergencyMode);
     state = prepareMission(initial);
-    paths.clear();
-    choices = menu = undefined;
     reason = null;
     history = [];
     const first = observe();
@@ -101,51 +102,13 @@ export function createSimulation(options) {
     return observation(state, history.length, reason);
   }
 
-  function proposals() {
-    return (choices ??= motionChoices(state));
-  }
-
-  // This is the sparse kinematic mask. Traffic and pavement costs are expert-only.
-  function actions() {
-    if (reason) return [];
-    if (menu) return structuredClone(menu);
-    const result = [];
-    for (const { id, path } of proposals()) {
-      const candidate = path();
-      if (!candidate) continue;
-      result.push({
-        id,
-        lane: candidate.lane,
-        targetLateral: candidate.terminal?.lateral ?? null,
-        endSpeed: candidate.rollout.speeds.at(-1),
-        acceleration: candidate.constantAcceleration ?? null,
-        skew: candidate.skew ?? null,
-      });
-    }
-    menu = result;
-    return structuredClone(menu);
-  }
-
-  // The mask and step normally request the same path within one tick.
-  function resolve(ids) {
-    const missing = new Set(ids.filter((id) => typeof id === 'string' && !paths.has(id)));
-    if (!missing.size) return;
-    for (const id of missing) paths.set(id, null);
-    for (const { id, path } of motionChoices(state, missing)) paths.set(id, path());
-  }
-
-  function actionMask(ids) {
-    if (reason) return ids.map(() => false);
-    resolve(ids);
-    return ids.map((id) => Boolean(paths.get(id)));
-  }
-
   function step(action) {
     if (reason) throw new Error('Episode ended. Call reset() before stepping.');
     let selected;
     if (action !== 'expert') {
-      resolve([action]);
-      selected = paths.get(action);
+      if (!playback) throw new RangeError('Only the story expert is available');
+      const [choice] = motionChoices(state, new Set([action]));
+      selected = choice?.path();
       if (!selected) throw new RangeError('Unknown or unavailable action');
     }
     const next = advanceMission(state, selected);
@@ -153,8 +116,6 @@ export function createSimulation(options) {
     history.push(id);
     // Drop the lazy score closures before preparing the next observation.
     delete next.plan;
-    paths.clear();
-    choices = menu = undefined;
     const terminated = next.collision || next.complete;
     const truncated = !terminated && history.length >= config.maxSteps;
     reason = next.collision
@@ -182,7 +143,7 @@ export function createSimulation(options) {
   }
 
   reset(options);
-  return { reset, observe, actions, actionMask, step, recording };
+  return { reset, observe, step, recording };
 }
 
 export function* replayFrames(log) {
@@ -195,7 +156,7 @@ export function* replayFrames(log) {
     log.actions.some((id) => typeof id !== 'string' || id === 'expert')
   )
     throw new TypeError('Invalid Journey recording');
-  const sim = createSimulation(log.config);
+  const sim = episode(log.config, true);
   let index = 0;
   function verify(frame) {
     if (frame.tick % checkpointInterval === 0 || frame.tick === log.actions.length) {

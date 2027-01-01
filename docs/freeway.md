@@ -1,3 +1,5 @@
+> Historical experiment. The discrete tasks, checkpoints and commands on this page are retired. See [current training](training.md).
+
 # Freeway-v2 CPU training
 
 This Phase 8 experiment uses the PufferLib 5 native environment API for batched simulation and Stable-Baselines3 for PPO and SPO. The [Phase 7 build instructions](native.md) still apply. The optional upstream CPU evaluator runs both tasks with untrained policies. Browser WASM is a parity test only. The story still needs only the JavaScript package.

@@ -7,7 +7,7 @@ Import `createSimulation` and `replay` from `journey`. Each instance owns its ep
 - `createSimulation({ seed, leg, emergencyMode, maxSteps })` starts at tick zero. Defaults are 309, 0, false and 10000. The seed is an unsigned 32-bit integer, the leg is zero-based (0 through 11) and maxSteps is a positive safe integer.
 - `reset()` repeats the last configuration. Passing an options object replaces that configuration and fills omitted fields with defaults. It returns the first observation.
 - `observe()` returns an independent snapshot of the current decision point. Actor spawning happens once before the decision. Repeated reads do not advance time.
-- `step(id)` commits one 100 ms interval and returns `{ observation, action, terminated, truncated }`. Passing `'expert'` runs the built-in planner. The returned action is always the concrete primitive ID. Other IDs bypass the expert’s forecasts, ranking and cost calculations. Traffic still responds to the ego vehicle.
+- `step('expert')` advances the story planner by 100 ms and returns `{ observation, action, terminated, truncated }`. The selected primitive ID is recorded for replay. External action selection and masks have been retired. Use the [continuous simulator](training.md) to train policies.
 - Collision or arrival terminates the episode. A step limit truncates it only when neither terminal event occurred. The observation’s reason is null, 'collision', 'arrival' or 'time-limit'. Reset before stepping a finished episode. Rewards belong to the downstream task.
 
 ## Policy inputs
@@ -16,16 +16,6 @@ Positions use metres in the local Stockholm map frame. Heading uses radians from
 
 Actors carry persistent episode-local IDs, kind and pose. Vehicles include speed and pedestrians include radius. These are simulator states, without sensor noise or occlusion. No forecasts, scheduled departures, expert scores or mutable road references are exposed. Collisions are reported as contact types.
 
-## Motion choices
-
-`actions()` returns a sparse list of currently available motion primitives. Use the ID, never the array position. Kinematic availability does not guarantee a collision-free or on-road path. Selecting a missing or invalid ID throws a RangeError and leaves the tick unchanged. A finished episode has an empty menu.
-
-- `q:<lane>:<offset>:<profile>:<skew>` identifies a quintic. Profile names are cruise, limit, stop or p followed by a zero-based learned longitudinal profile number. Coincident anchors collapse to one entry. Offset is a signed slot relative to the lane, with spacing determined by available pavement. Use targetLateral for the displacement in metres.
-- `a:<lane>:<acceleration>` tracks a lane with constant longitudinal acceleration. Lane 0 is the reference lane and -2 is the next lane to the left. For example, `a:0:0` coasts in the reference lane when available.
-- `brake` always requests the straight emergency braking rollout. This is also the expert fallback when no regular path can be generated.
-
-End speed describes the end of the five-second proposal. Only the first interval is applied. Listing actions evaluates the paths and caches the menu for the tick. A policy which already knows the ID can step directly.
-
 ## Recording and replay
 
 `recording()` returns a detached JSON-compatible log, including configuration, concrete action IDs, engine compatibility version and SHA-256 digests of the scenario and learned dictionary. Checkpoints capture ego and actor poses, speed, IDs and end reason at tick zero, every 100 ticks and the final tick. Numeric pose values are rounded to thousandths. Recordings can stop mid-episode.
@@ -33,8 +23,6 @@ End speed describes the end of the five-second proposal. Only the first interval
 `replay(log, onFrame)` reconstructs the drive without invoking the expert, calls the optional synchronous callback with tick zero and each following snapshot, and returns the last observation. Incompatible versions, unavailable actions and checkpoint mismatches throw. Checkpoints detect sampled divergence and are not an authentication mechanism. Reproduce recordings with the same revision and runtime. Bump the engine compatibility number when transition or action semantics change. The data digest test checks that version identifiers match the bundled JSON.
 
 Select **Open replay** in the standalone viewer and choose a recording JSON file. The worker reconstructs one frame at a time, checking the recorded checkpoints. The map shows time, the next action and the final outcome. You can pause, restart, pan and zoom. Route edits, ambulance changes and expert score overlays are unavailable during playback. Select **Live drive** to return to the planner.
-
-For a fixed vocabulary, `actionMask(ids)` returns availability booleans in input order without generating the full action menu. It returns all false after an episode ends.
 
 ## Reference drive
 

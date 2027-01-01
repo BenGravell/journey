@@ -19,7 +19,7 @@ test('recording identifiers match the bundled Stockholm data and dictionary', ()
   assert.equal(version.dictionary, digest('terminalStates'));
 });
 
-test('reset exposes tick zero and observations and menus do not alias simulation state', () => {
+test('reset exposes tick zero and observations do not alias simulation state', () => {
   const sim = createSimulation({ seed: 0, leg: 2 });
   const first = sim.observe();
   assert.equal(first.tick, 0);
@@ -30,10 +30,7 @@ test('reset exposes tick zero and observations and menus do not alias simulation
   copy.actors[0].x = Infinity;
   copy.ego.speed = -1;
   copy.route.length = 0;
-  const actions = sim.actions();
-  actions.splice(0);
-  assert.ok(sim.actions().length);
-  for (const invalid of ['bogus', 0, null, undefined]) {
+  for (const invalid of ['brake', 'a:0:3', 'bogus', 0, null, undefined]) {
     assert.throws(() => sim.step(invalid), RangeError);
     assert.deepEqual(sim.observe(), first);
   }
@@ -56,22 +53,12 @@ test('every Stockholm leg exposes its expert choice and a score-free step reprod
   for (const [leg] of stockholmRoute.legs.entries()) {
     const config = { leg, seed: 23 };
     const sim = createSimulation(config);
-    const menu = sim.actions();
-    const ids = new Set(menu.map((a) => a.id));
-    assert.equal(ids.size, menu.length);
-    const vocabulary = ['brake', 'a:0:0', 'a:-4:0', 'q:0:0:p4:0.14', 'missing'];
-    assert.deepEqual(
-      sim.actionMask(vocabulary),
-      vocabulary.map((id) => ids.has(id)),
-    );
-    assert.ok(ids.has('brake'));
     const expert = sim.step('expert');
-    assert.ok(ids.has(expert.action));
+
     const legacy = stepMission(startMission(leg, 'stockholm', undefined, 23));
     assert.equal(expert.observation.ego.station, legacy.ego.station);
     assert.equal(expert.action, legacy.plan.best.id);
-    sim.reset();
-    assert.deepEqual(sim.step(expert.action), expert);
+    assert.deepEqual(replay(sim.recording()), expert.observation);
   }
 });
 
@@ -82,7 +69,7 @@ test('interleaved seeds and emergency mode remain independent, including stable 
   assert.ok(reference.ego.emergencyMode);
   const frames = [reference];
   for (let i = 0; i < 10; i++) {
-    const result = a.step(i % 2 ? 'brake' : 'expert');
+    const result = a.step('expert');
     frames.push(result.observation);
     b.step('expert');
     const ids = result.observation.actors.map((x) => x.id);
@@ -91,7 +78,7 @@ test('interleaved seeds and emergency mode remain independent, including stable 
     assert.equal(result.truncated, i === 9);
   }
   assert.equal(a.observe().reason, 'time-limit');
-  assert.deepEqual(a.actions(), []);
+
   assert.throws(() => a.step('expert'), /reset/);
   const log = JSON.parse(JSON.stringify(a.recording()));
   assert.ok(!log.actions.includes('expert'));
@@ -109,24 +96,18 @@ test('interleaved seeds and emergency mode remain independent, including stable 
   assert.deepEqual(replay(a.recording()), a.observe());
 });
 
-test('unscored acceleration can cause a collision, terminating the episode', () => {
-  const sim = createSimulation({ seed: 23, maxSteps: 50 });
-  let result;
-  for (let i = 0; i < 50; i++) {
-    result = sim.step('a:0:3');
-    if (result.terminated) break;
-  }
-  assert.equal(result.terminated, true);
-  assert.equal(result.truncated, false);
-  assert.equal(result.observation.reason, 'collision');
-  assert.ok(result.observation.collisions.includes('traffic'));
-  assert.deepEqual(replay(sim.recording()), result.observation);
+test('archived acceleration recording terminates on traffic contact', () => {
+  const end = replay(
+    JSON.parse(readFileSync(new URL('../tests/story-collision.json', import.meta.url))),
+  );
+  assert.equal(end.reason, 'collision');
+  assert.ok(end.collisions.includes('traffic'));
 });
 
 test('recordings check intermediate and final states, including tick zero', () => {
   const sim = createSimulation({ leg: 2 });
   assert.deepEqual(replay(sim.recording()), sim.observe());
-  for (let i = 0; i < 101; i++) sim.step('brake');
+  for (let i = 0; i < 101; i++) sim.step('expert');
   const log = sim.recording();
   assert.deepEqual(
     log.checkpoints.map((c) => c.tick),
@@ -145,20 +126,4 @@ test('resetting another world keeps the same exit track for oncoming traffic', (
   const exit = road.oncomingExit(station);
   startMission(0, 'stockholm', undefined, 23);
   assert.equal(road.oncomingExit(station), exit);
-});
-
-test('sparse masks match the full menu through braking and at rest', () => {
-  const sim = createSimulation({ leg: 2, seed: 23, emergencyMode: true });
-  for (let tick = 0; tick < 24; tick++) {
-    const ids = sim.actions().map((action) => action.id);
-    const requested = ['missing', 'brake', ...ids, 'a:0:0', 'q:0:0:p4:0.14', null];
-    const valid = new Set(ids);
-    assert.deepEqual(
-      sim.actionMask(requested),
-      requested.map((id) => valid.has(id)),
-    );
-    if (sim.observe().ego.speed === 0) return;
-    sim.step('brake');
-  }
-  assert.fail('expected a stop');
 });

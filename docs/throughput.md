@@ -1,3 +1,5 @@
+> Historical experiment. The discrete tasks, checkpoints and commands on this page are retired. See [current training](training.md).
+
 # Training throughput and native integration
 
 A short CPU benchmark reached 1,003 masked Journey transitions/s in a batch of 128. Training with four worlds delivered about 530 transitions/s including policy updates. Keep the existing engine for the story and for replay validation. Prototype native simulation for larger training budgets.
