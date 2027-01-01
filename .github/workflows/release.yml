@@ -28,10 +28,13 @@ jobs:
       - run: npm run test:traces
       - run: npm run build
       - run: npx playwright install --with-deps chromium
+      - name: Compile the PufferLib CPU environment and WebAssembly probe
+        run: python -m native.build --wasm
       - run: npm run test:browser
       - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - run: python -m pip install -e ".[train,atlas]"
       - run: python -m unittest discover -s tests -v
+      - run: python -m unittest native.test_batch -v
       - run: python -m unittest discover -s atlas-tests -v
       - name: Fetch the story's exported dictionary
         uses: actions/checkout@v4

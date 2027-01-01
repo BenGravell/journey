@@ -70,3 +70,5 @@ Code is distributed under the [MIT license](LICENSE). Map and third-party materi
 - [Colormap notices](src/colormaps/colormap-notices.txt).
 
 See [training throughput](docs/throughput.md) for profiling, parallel workers and optional PufferDrive and OpenGigaFlow interfaces.
+
+The [PufferLib 5 prototype](docs/native.md) runs a five-second Stockholm lane-following task in C, trains with SB3 and exports ordinary viewer recordings.

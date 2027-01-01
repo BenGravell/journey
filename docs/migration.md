@@ -10,7 +10,8 @@ Journey owns the viewer, simulation, training adapters and atlas. Kinegami owns 
 - [x] Switch the story to the package and remove its planner tree. The first pin was a90f43a.
 - [x] Add external action control, replay, Gymnasium, PPO, SPO and throughput measurements.
 - [x] Move map builders and tests, export viewer CSS, record full-drive and event traces, and automate package checks and tagged releases.
-- [ ] Prototype native batched simulation with PufferLib in Phase 7.
+- [x] Prototype native batched simulation with PufferLib in Phase 7.
+- [ ] Extend the native task to reactive traffic, multiple seeds and lane changes in [Phase 8](#phase-8-reactive-traffic-and-lane-changes).
 
 ## Original design
 
@@ -120,7 +121,7 @@ Use `journey/viewer.css` alongside the viewer. Vite resolves worker modules and 
 
 **Bundle investigation.** The baseline production build emitted 5,364,469 bytes for the standalone entry and 4,428,055 and 4,390,933 bytes for the mission and route workers. All three embed the same corner patches, nodes and crossings through static cityMap imports. Those three arrays account for about 3.2 MB per bundle before compression. The story loads the viewer lazily. Preserve synchronous Node imports and the independent workers for this release. A future optimization could give all three browser contexts one content-addressed map URL and measure startup, offline cache upgrades and memory before changing the loader.
 
-**Behavior checks.** Run `npm run test:traces` with Node 24. The baseline at d583d22 covers the full 6,671-tick default drive, a 50-tick acceleration collision and a 100-tick reroute with emergency mode switched on and off. Rows start at tick zero and contain the selected motion ID, event, ordered contact types, x, y, heading and speed. Actions and events match exactly. Tolerances are 0.0001 m, 0.0001 m/s and 0.000001 rad. Only regenerate with `node scripts/traces.mjs --record` after reviewing intentional behavior changes. Additional Phase 7 checks should cover policy masks, rewards and individual actor trajectories.
+**Behavior checks.** Run `npm run test:traces` with Node 24. The baseline at d583d22 covers the full 6,671-tick default drive, a 50-tick acceleration collision and a 100-tick reroute with emergency mode switched on and off. Rows start at tick zero and contain the selected motion ID, event, ordered contact types, x, y, heading and speed. Actions and events match exactly. Tolerances are 0.0001 m, 0.0001 m/s and 0.000001 rad. Only regenerate with `node scripts/traces.mjs --record` after reviewing intentional behavior changes. Phase 8 extends these checks to reactive actor trajectories, action masks and reward components.
 
 **Release procedure.** CI runs simulator, trace, browser, Python and atlas tests. It checks public exports and compares the dictionary against Kinegami main. Locally run `node scripts/check-story.mjs ../kinegami/web/src/features/rollout/terminalStates.json` or pass any exported fixture path. After updating the package version and lockfile, push a matching v-prefixed version tag to publish a GitHub source release automatically after verification. Kinegami pins the full commit SHA with npm's lockfile integrity check. Rebuild and test the story before deploying. Restore the previous package manifest, lockfile and matching stylesheet import together for rollback.
 
@@ -128,4 +129,24 @@ Use `journey/viewer.css` alongside the viewer. Vite resolves worker modules and 
 
 Use PufferLib and proceed with a native batched simulation prototype while preserving browser compatibility and deterministic replay.
 
-Start with one seeded Stockholm leg, a contiguous CPU batch and the PufferLib native environment interface. Compare against frozen JS traces before adding CUDA or replacing any production logic. Keep the existing browser build and recording format working. Require a recorded policy episode to replay in the viewer, verify event and motion selection parity, and benchmark end-to-end learner speed and peak memory at matched world counts. Evaluate one shared kernel for Python and browser WASM before committing to a port. See the [experiment plan](throughput.md#next-experiment).
+Start with one seeded Stockholm leg, a contiguous CPU batch and the PufferLib native environment interface. Compare against frozen JS traces before adding CUDA or replacing any production logic. Keep the existing browser build and recording format working. Require a recorded policy episode to replay in the viewer, verify event and motion selection parity, and benchmark end-to-end learner speed and peak memory at matched world counts. Evaluate one shared kernel for Python and browser WASM before committing to a port. See the [experiment plan](throughput.md#native-experiment).
+
+
+### Phase 7 implementation
+
+The [native prototype and results](native.md) cover the opening five seconds of leg 0 with six lane-centre acceleration actions, one scripted lead car and a fixed seed. A single C kernel supports the upstream PufferLib CPU evaluator, SB3 batches and a browser WebAssembly parity probe. Training exports ordinary Journey recordings. The full browser simulator stays in JavaScript. Broader traffic parity and GPU training remain open.
+
+## Phase 8 reactive traffic and lane changes
+
+Expand the [Phase 7 PufferLib CPU prototype](native.md) in stages. Keep the existing five-second seed 23 scenario as a regression case and the JavaScript simulator as the reference for each new scenario. Preserve the browser deployment and recording format throughout.
+
+1. **Make traffic reactive.** Replace the recorded lead trajectory with per-world vehicle state and the reference traffic update rules. Start in one lane. Test closing gaps, braking, stopping and resuming. Add a case where changing the ego action changes another vehicle's behavior. Compare actor IDs, poses and speeds at every tick.
+2. **Vary seeds and episode length.** Give each world an independent, reproducible traffic seed. Fix disjoint training and evaluation seed lists before training. Check that reordering a batch or resetting one world leaves other trajectories unchanged. Extend the exported road and validate lookahead bounds before lengthening episodes beyond 50 ticks.
+3. **Add lane changes.** Introduce adjacent-lane traffic and map lateral choices to Journey motion IDs. Expose neighboring vehicles and feasible actions to the policy. Test successful changes, occupied target lanes, road edges and collisions. Version the new observation and action spaces so incompatible checkpoints fail clearly.
+4. **Evaluate driving and throughput.** Repeat matched CPU PPO and SPO runs across batch sizes. Report contact rates, progress, comfort, invalid choices and termination reasons on held-out seeds. Separate simulation time, observation and buffer handling, policy inference and learner updates. Record end-to-end steps/s and peak memory alongside simulation-only throughput.
+
+### Acceptance and GPU decision
+
+For each stage, replay the same action sequences in native C and JavaScript. Require matching action masks, selected IDs, ordered contacts and termination ticks. Compare per-tick poses and reward components using documented tolerances. Run the WebAssembly parity check and open a recorded held-out policy drive in the production viewer. Preserve the existing collision and timeout tests.
+
+Defer CUDA work until these checks pass. Use the measured time breakdown to choose the next optimization. If inference or updates dominate, benchmark learner acceleration first. Consider GPU simulation only if the expanded CPU simulator limits end-to-end throughput and a matched benchmark justifies the added complexity.

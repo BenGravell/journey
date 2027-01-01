@@ -87,7 +87,9 @@ finally:
 
 Run `python -m unittest discover -s tests -p test_parallel.py -v` in each training environment. Missing optional packages skip their checks. Local smoke tests used the linked upstream Python buffer modules and OpenGigaFlow Serial. The Windows test simulated an existing resources symlink for the PufferDrive import. Native simulators, full third-party trainers, multiprocessing backends and CUDA remain unverified.
 
-## Next experiment
+## Native experiment
+
+See the [Phase 7 results](native.md) for the fixed-scenario PufferLib prototype. The original targets below refer to the full simulator.
 
 At 545 steps/s, ten million transitions take roughly five hours. A one-hour goal would need about 2,778 sustained steps/s including updates. A short primitive-only result cannot establish that budget.
 
