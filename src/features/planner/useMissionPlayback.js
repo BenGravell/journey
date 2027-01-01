@@ -10,9 +10,6 @@ import { interpolateFrame, missionFrame, shortenFrame } from './missionFrame.js'
 
 function initialFrame(leg = 0, mission = 'stockholm', trip) {
   const state = startMission(leg, mission, trip);
-  state.traffic.forEach((car, id) => {
-    car.id = id;
-  });
   return { ...missionFrame(state), seed: state.seed, road: state.road, leg, accelerationTrail: [] };
 }
 

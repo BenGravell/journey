@@ -585,7 +585,7 @@ function actionAt({ actions, speeds, headings }, i, hz) {
   return intervalAction(speeds[i], speeds[i + 1], Math.atan2(Math.sin(turn), Math.cos(turn)), hz);
 }
 
-export function planHighway(ego, traffic, road, pedestrians = [], time = 0) {
+function proposalContext(ego, road) {
   // The viewer may request the other paths after the simulation has advanced.
   // Keep the inputs used by deferred rollouts and scoring at this tick.
   ego = { ...ego };
@@ -622,6 +622,23 @@ export function planHighway(ego, traffic, road, pedestrians = [], time = 0) {
     geometry.rightClearance = Math.max(outerClearance, right);
   }
   const proposals = quinticProposals(ego, road, lanes, geometry);
+  return { ego, start, unrestricted, limitAt, geometry, proposals };
+}
+
+function emergencyBrake(ego, road) {
+  const stop = rollout(frames, () => [-vehicleLimits.braking, 0], ego.speed, sampleRate);
+  return { ...mapRollout(ego, road, stop), lane: null, emergency: true, id: 'brake' };
+}
+
+// Policies can request one rollout without predicting traffic or scoring other paths.
+export function motionChoices({ ego, road }) {
+  const { proposals } = proposalContext(ego, road);
+  proposals.push({ id: 'brake', path: () => emergencyBrake(ego, road) });
+  return proposals;
+}
+
+export function planHighway(input, traffic, road, pedestrians = [], time = 0) {
+  const { ego, start, unrestricted, limitAt, geometry, proposals } = proposalContext(input, road);
   const actors = traffic.map((car) => trafficPose(car, road));
   const predictions =
     road?.samples &&
@@ -816,6 +833,7 @@ export function planHighway(ego, traffic, road, pedestrians = [], time = 0) {
   function evaluate(index, cutoff) {
     if (paths[index] === undefined) paths[index] = proposals[index].path() ?? null;
     const path = paths[index];
+    if (path) path.id = proposals[index].id;
     if (path && path.score === undefined) scorePath(path, proposals[index].progress, cutoff);
     return path;
   }
@@ -844,8 +862,7 @@ export function planHighway(ego, traffic, road, pedestrians = [], time = 0) {
     const candidates = completeScores();
     // A singular projection or excessive curvature can reject even the brakes.
     if (!candidates.length) {
-      const stop = rollout(frames, () => [-vehicleLimits.braking, 0], ego.speed, sampleRate);
-      const path = { ...mapRollout(ego, road, stop), lane: null, emergency: true };
+      const path = emergencyBrake(ego, road);
       scorePath(path, path.points.at(-1)[0] - start);
       candidates.push(path);
     }
@@ -909,12 +926,17 @@ export function randomHighway(random = Math.random) {
 }
 
 export function stepHighway(state) {
-  const { road } = state;
-  const { pedestrians = [], time = 0 } = state;
-  const plan = planHighway(state.ego, state.traffic, road, pedestrians, time);
-  const { points, rollout } = plan.best;
+  const { ego, traffic, road, pedestrians, time } = state;
+  const plan = planHighway(ego, traffic, road, pedestrians, time);
+  return { ...advanceHighway(state, plan.best), plan };
+}
+
+// Both policies commit exactly one interval of the chosen world-space path.
+export function advanceHighway(state, path) {
+  const { road, pedestrians = [], time = 0 } = state;
+  const { points, rollout } = path;
   const [station, lateral] = points[1];
-  const [x, y] = plan.best.worldPoints[1];
+  const [x, y] = path.worldPoints[1];
   const turn = rollout.headings[1];
   const heading = state.ego.heading + turn;
   const dt = 1 / sampleRate;
@@ -928,7 +950,7 @@ export function stepHighway(state) {
     ...(state.ego.emergencyMode && { emergencyMode: true }),
     ...(speed < 0.25 && { stoppedTicks: (state.ego.stoppedTicks ?? 0) + 1 }),
     ...(road?.samples && { station, lateral }),
-    ...(plan.best.quintic && { quintic: plan.best.quintic }),
+    ...(path.quintic && { quintic: path.quintic }),
     longitudinalAcceleration: action.acceleration,
     lateralAcceleration: action.lateralAcceleration,
   };
@@ -984,6 +1006,5 @@ export function stepHighway(state) {
     distance: Math.max(0, station),
     collision: collisions.length > 0,
     collisions,
-    plan,
   };
 }

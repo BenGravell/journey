@@ -102,3 +102,7 @@ Local Node v24.22.3, two sequential runs in one process, seed 23, Stockholm leg 
 3. **Prove external control.** Replay expert actions through the public API, run Gymnasium's environment checker and play back one failed policy episode in the standalone viewer. Verify interleaved environments cannot influence one another.
 4. **Decide on native work.** Compare expert, unscored primitive selection and agent stepping at batches of 1, 16 and 128. Report steps/s, memory, reset latency and time in Python transport. For example, 10 million transitions in one hour requires about 2,778 aggregate steps/s before learner overhead. Set the actual training budget before funding a port.
 
+
+## Phase 3 implementation
+
+The [headless episode API](episodes.md) supports external motion selection, expert actions and checkpointed JSON replay. The mission simulation owns actor IDs. The browser worker still advances on its first request and can hold a completed mission for display. Headless episodes expose tick zero and stop on arrival, collision or truncation. Python bindings, vectorization, rewards, and opening replay files in the viewer remain future work.

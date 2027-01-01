@@ -283,7 +283,18 @@ function generateProposals(
       for (const [phase, skew] of skews.entries()) {
         // Keep every timing at lane centers and for cruise, limit and stop.
         if (offset && profile >= 0 && (profile + offset - phase) % skews.length !== 0) continue;
-        candidates.push(sample(end.terminal, end.rate, lane, skew));
+        const proposal = sample(end.terminal, end.rate, lane, skew);
+        // Use the physical lane and offset slot, never the score or enumeration order.
+        const kind =
+          profile >= 0
+            ? 'p' + profile
+            : anchors[index][0] === 0
+              ? 'cruise'
+              : anchors[index][0] === -forward
+                ? 'stop'
+                : 'limit';
+        proposal.id = `q:${lane}:${offset}:${kind}:${skew}`;
+        candidates.push(proposal);
       }
     }
   }
@@ -293,7 +304,12 @@ function generateProposals(
       const target = (lane * geometry.laneWidth) / 2;
       const curve = constantAccelerationCurve(line, start, ego.speed, angle(yaw), a, target);
       const path = rollout(curve, lane, 0, a);
-      if (path) candidates.push({ progress: path.points.at(-1)[0] - station, path: () => path });
+      if (path)
+        candidates.push({
+          id: `a:${lane}:${a}`,
+          progress: path.points.at(-1)[0] - station,
+          path: () => path,
+        });
       // Coasting and braking at rest all produce the same hold.
       if (ego.speed === 0 && a === 0) return candidates;
     }

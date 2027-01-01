@@ -13,21 +13,27 @@ npm run dev
 
 Open the local URL printed by Vite. Select Guide for map controls and planner details. Pause, resume or restart the drive from the toolbar.
 
-## Headless example
+## Drive from JavaScript
 
-Run this as an ES module inside the checkout. The package is private and the entry points are provisional.
+Run this as an ES module in this checkout with Node 24. No browser, downloaded corpus or running server is required.
 
 ```js
-import { startMission, stepMission } from 'journey';
+import { createSimulation, replay } from 'journey';
 
-let state = startMission(0, 'stockholm', undefined, 23);
-for (let tick = 0; tick < 100 && !state.complete && !state.collision; tick++) {
-  state = stepMission(state);
+const sim = createSimulation({ seed: 23, leg: 0, maxSteps: 30 });
+const initial = sim.observe();
+console.log(initial.tick, initial.ego.speed);
+sim.step('expert');
+while (!sim.observe().reason) {
+  const menu = sim.actions();
+  const choice = menu.find(a => a.lane === 0 && a.acceleration === 0);
+  sim.step(choice?.id ?? 'brake');
 }
-console.log(state.time, state.distance, state.ego.speed);
+const log = JSON.parse(JSON.stringify(sim.recording()));
+console.log(replay(log).ego);
 ```
 
-The expert currently chooses each action at 10 Hz. External actions and Python training are planned in the [migration plan](docs/migration.md). The React host imports journey/viewer and the lightweight trajectory helpers are available from journey/motion.
+See the [episode API](docs/episodes.md) for action IDs, observations, termination and deterministic replay. The existing startMission and stepMission functions still drive the interactive viewer. Kinegami consumes the separate journey/viewer and journey/motion exports. Python training remains a [later phase](docs/migration.md).
 
 ## Verify and build
 

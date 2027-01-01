@@ -10,6 +10,7 @@ export { worldPose } from './worldPose.js';
 import stockholmMap from './stockholm.json' with { type: 'json' };
 import { carLength, carWidth, rearOverhang } from '../../visualization/carGeometry.js';
 import {
+  advanceHighway,
   stepHighway,
   stepTraffic,
   laneWidth,
@@ -598,6 +599,10 @@ export function startMission(leg = 0, mission = 'stockholm', trip, seed) {
   const speed = complete ? 0 : road.limitAt(x) * 0.85;
   attachActorProjection(road);
   seed ??= road.mission === 'stockholm' ? 309 : Math.floor(Math.random() * 2 ** 32);
+  const traffic = fillTraffic(road, [], x, 35, seed);
+  traffic.forEach((car, id) => {
+    car.id = id;
+  });
   return {
     road,
     seed,
@@ -606,16 +611,22 @@ export function startMission(leg = 0, mission = 'stockholm', trip, seed) {
     complete,
     collision: false,
     time: 0,
-    traffic: fillTraffic(road, [], x, 35, seed),
+    traffic,
+    nextId: traffic.length,
     pedestrians: [],
     passes: 0,
   };
 }
 
 export function stepMission(state) {
+  return advanceMission(prepareMission(state));
+}
+
+// Spawn once before observing or choosing a motion. Keep the current tick's
+// participants fixed until the action has been committed.
+export function prepareMission(state) {
   const { road, time, ego, seed } = state;
   const x = ego.station;
-  const dt = 1 / sampleRate;
   const junction =
     !state.complete && state.traffic.length < carLimit ? junctionTraffic(state, buildRoute) : state;
   const cars = junction.car ? [...state.traffic, junction.car] : state.traffic;
@@ -624,11 +635,26 @@ export function stepMission(state) {
     : fillTraffic(road, cars, x, trafficRecycleDistance + 10, seed);
   const walkers = state.complete ? state : updatePedestrians({ ...state, traffic: actors });
   const { pedestrians } = walkers;
+  let nextId = state.nextId ?? 0;
   const traffic = actors.map((car) => {
     const track = car.track ?? road;
     const targetSpeed = car.releaseAt > time ? 0 : track.limitAt(car.x) * (car.pace ?? 1);
-    return { ...car, targetSpeed };
+    return { ...car, id: car.id ?? nextId++, targetSpeed };
   });
+  return {
+    ...state,
+    traffic,
+    pedestrians,
+    nextId,
+    nextCrossing: walkers.nextCrossing,
+    nextJunction: junction.nextJunction,
+  };
+}
+
+export function advanceMission(state, selected) {
+  const { road, time, ego, seed, traffic, pedestrians } = state;
+  const x = ego.station;
+  const dt = 1 / sampleRate;
   // Hold the car at its destination while the surrounding traffic keeps moving.
   const next = state.complete
     ? {
@@ -638,7 +664,9 @@ export function stepMission(state) {
         distance: state.distance,
         collision: false,
       }
-    : stepHighway({ ...state, traffic, pedestrians });
+    : selected
+      ? advanceHighway(state, selected)
+      : stepHighway(state);
   if (!state.complete && next.ego.station >= road.length) {
     next.ego = stopAtDestination(ego, next.ego, road.length);
     next.distance = road.length;
@@ -668,8 +696,9 @@ export function stepMission(state) {
     seed,
     traffic: next.traffic.filter((_, i) => visibleCars[i]),
     pedestrians: pedestrians.filter((_, i) => visiblePedestrians[i]),
-    nextCrossing: walkers.nextCrossing,
-    nextJunction: junction.nextJunction,
+    nextCrossing: state.nextCrossing,
+    nextJunction: state.nextJunction,
+    nextId: state.nextId,
     passes:
       state.passes +
       next.traffic.filter(
