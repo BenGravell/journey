@@ -597,7 +597,9 @@ export function startMission(leg = 0, mission = 'stockholm', trip, seed) {
   const complete = leg === road.legs.length;
   const x = complete ? road.length : road.legs[leg].s;
   const speed = complete ? 0 : road.limitAt(x) * 0.85;
-  attachActorProjection(road);
+  // Traffic compares exit tracks by identity. Resetting another world must
+  // preserve the shared route's exit cache for cars already on those tracks.
+  if (!road.oncomingExit) attachActorProjection(road);
   seed ??= road.mission === 'stockholm' ? 309 : Math.floor(Math.random() * 2 ** 32);
   const traffic = fillTraffic(road, [], x, 35, seed);
   traffic.forEach((car, id) => {

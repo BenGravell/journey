@@ -3,15 +3,15 @@
 import numpy as np
 from stable_baselines3.common.vec_env import DummyVecEnv
 
-from .bridge import Bridge
+from .bridge import make_bridge
 from .env import ACTIONS, JourneyEnv
 
 
 class JourneyVecEnv(DummyVecEnv):
-    def __init__(self, count, **kwargs):
+    def __init__(self, count, *, workers=1, **kwargs):
         if count < 1:
             raise ValueError("count must be positive")
-        self.bridge = Bridge(ACTIONS)
+        self.bridge = make_bridge(ACTIONS, count, workers)
         try:
             super().__init__(
                 [lambda i=i: JourneyEnv(bridge=self.bridge, slot=i, **kwargs) for i in range(count)]

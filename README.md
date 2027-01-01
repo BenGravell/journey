@@ -64,3 +64,5 @@ Code is distributed under the [MIT license](LICENSE). Map and third-party materi
 - [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), with road attributes from [Trafikverket NVDB](https://www.nvdb.se/).
 - [ESA WorldCover 2021 Sentinel-2 composite](https://esa-worldcover.org/en/data-access), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See the in-app guide for imagery processing credits.
 - [Colormap notices](src/colormaps/colormap-notices.txt).
+
+See [training throughput](docs/throughput.md) for profiling, parallel workers and optional PufferDrive and OpenGigaFlow interfaces.

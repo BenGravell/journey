@@ -78,6 +78,7 @@ def main():
     parser.add_argument(
         "--steps", type=int, default=4096, help="per learner, rounded up to full rollouts"
     )
+    parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--envs", type=int, default=4)
     parser.add_argument("--horizon", type=int, default=256)
     parser.add_argument("--eval-horizon", type=int, default=512)
@@ -93,6 +94,8 @@ def main():
     args = parser.parse_args()
     if min(args.steps, args.envs, args.episodes, args.horizon, args.eval_horizon) < 1:
         parser.error("Counts must be positive")
+    if not 1 <= args.workers <= args.envs:
+        parser.error("Choose between one worker and one per environment")
     if not 0 < args.epsilon < 1:
         parser.error("epsilon must be in (0, 1)")
     if args.evaluate_only:
@@ -122,7 +125,9 @@ def main():
             path = models / (name + ".zip")
             if not args.evaluate_only:
                 train = VecMonitor(
-                    JourneyVecEnv(args.envs, legs=TRAIN_LEGS, max_steps=args.horizon)
+                    JourneyVecEnv(
+                        args.envs, workers=args.workers, legs=TRAIN_LEGS, max_steps=args.horizon
+                    )
                 )
                 try:
                     model = cls(

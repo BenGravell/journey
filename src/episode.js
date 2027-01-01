@@ -80,6 +80,7 @@ function checkpoint({ tick, ego, reason, actors }) {
 }
 
 export function createSimulation(options) {
+  const paths = new Map();
   let config, state, reason, history, checkpoints, choices, menu;
 
   function reset(next = config) {
@@ -87,6 +88,7 @@ export function createSimulation(options) {
     const initial = startMission(config.leg, 'stockholm', undefined, config.seed);
     setEmergencyMode(initial.ego, initial.road, config.emergencyMode);
     state = prepareMission(initial);
+    paths.clear();
     choices = menu = undefined;
     reason = null;
     history = [];
@@ -124,20 +126,26 @@ export function createSimulation(options) {
     return structuredClone(menu);
   }
 
-  // Check a fixed policy vocabulary without evaluating hundreds of unrelated paths.
+  // The mask and step normally request the same path within one tick.
+  function resolve(ids) {
+    const missing = new Set(ids.filter((id) => typeof id === 'string' && !paths.has(id)));
+    if (!missing.size) return;
+    for (const id of missing) paths.set(id, null);
+    for (const { id, path } of motionChoices(state, missing)) paths.set(id, path());
+  }
+
   function actionMask(ids) {
     if (reason) return ids.map(() => false);
-    const byId = new Map(proposals().map((p) => [p.id, p]));
-    return ids.map((id) => Boolean(byId.get(id)?.path()));
+    resolve(ids);
+    return ids.map((id) => Boolean(paths.get(id)));
   }
 
   function step(action) {
     if (reason) throw new Error('Episode ended. Call reset() before stepping.');
     let selected;
     if (action !== 'expert') {
-      selected = proposals()
-        .find((p) => p.id === action)
-        ?.path();
+      resolve([action]);
+      selected = paths.get(action);
       if (!selected) throw new RangeError('Unknown or unavailable action');
     }
     const next = advanceMission(state, selected);
@@ -145,6 +153,7 @@ export function createSimulation(options) {
     history.push(id);
     // Drop the lazy score closures before preparing the next observation.
     delete next.plan;
+    paths.clear();
     choices = menu = undefined;
     const terminated = next.collision || next.complete;
     const truncated = !terminated && history.length >= config.maxSteps;

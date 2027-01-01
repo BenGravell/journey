@@ -60,7 +60,10 @@ test('every Stockholm leg exposes its expert choice and a score-free step reprod
     const ids = new Set(menu.map((a) => a.id));
     assert.equal(ids.size, menu.length);
     const vocabulary = ['brake', 'a:0:0', 'a:-4:0', 'q:0:0:p4:0.14', 'missing'];
-    assert.deepEqual(sim.actionMask(vocabulary), vocabulary.map((id) => ids.has(id)));
+    assert.deepEqual(
+      sim.actionMask(vocabulary),
+      vocabulary.map((id) => ids.has(id)),
+    );
     assert.ok(ids.has('brake'));
     const expert = sim.step('expert');
     assert.ok(ids.has(expert.action));
@@ -132,4 +135,30 @@ test('recordings check intermediate and final states, including tick zero', () =
   assert.deepEqual(replay(log), sim.observe());
   log.checkpoints[1].ego[0]++;
   assert.throws(() => replay(log), /tick 100/);
+});
+
+test('resetting another world keeps the same exit track for oncoming traffic', () => {
+  const { road } = startMission(2, 'stockholm', undefined, 930283321);
+  const station =
+    road.samples.findIndex((s, i) => i > 2050 && !s.twoWay && road.samples[i - 1].twoWay) - 0.5;
+  assert.ok(station > 0);
+  const exit = road.oncomingExit(station);
+  startMission(0, 'stockholm', undefined, 23);
+  assert.equal(road.oncomingExit(station), exit);
+});
+
+test('sparse masks match the full menu through braking and at rest', () => {
+  const sim = createSimulation({ leg: 2, seed: 23, emergencyMode: true });
+  for (let tick = 0; tick < 24; tick++) {
+    const ids = sim.actions().map((action) => action.id);
+    const requested = ['missing', 'brake', ...ids, 'a:0:0', 'q:0:0:p4:0.14', null];
+    const valid = new Set(ids);
+    assert.deepEqual(
+      sim.actionMask(requested),
+      requested.map((id) => valid.has(id)),
+    );
+    if (sim.observe().ego.speed === 0) return;
+    sim.step('brake');
+  }
+  assert.fail('expected a stop');
 });

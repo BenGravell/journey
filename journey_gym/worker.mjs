@@ -22,7 +22,7 @@ function execute({ slot, op, config, id, log }) {
   } else if (op === 'step') {
     result = sim.step(id);
   } else throw new Error('Unknown operation');
-  return { ...result, mask: sim.actionMask(vocabulary) };
+  return { ...result, mask: vocabulary.length ? sim.actionMask(vocabulary) : [] };
 }
 
 // One line per batch, one independent episode per slot. Reserve stdout for replies.
@@ -30,8 +30,12 @@ for await (const line of createInterface({ input: process.stdin })) {
   try {
     const request = JSON.parse(line);
     if (request.vocabulary) vocabulary = request.vocabulary;
+    const start = request.profile ? performance.now() : 0;
     const results = request.commands.map(execute);
-    process.stdout.write(JSON.stringify({ results }) + '\n');
+    const profile = request.profile
+      ? { milliseconds: performance.now() - start, peakKiB: process.resourceUsage().maxRSS }
+      : undefined;
+    process.stdout.write(JSON.stringify({ results, profile }) + '\n');
   } catch (error) {
     process.stdout.write(JSON.stringify({ error: error.message }) + '\n');
   }

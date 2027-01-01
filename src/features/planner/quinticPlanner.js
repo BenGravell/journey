@@ -121,8 +121,10 @@ export function learnedTrajectories(speed, offsets, options = {}) {
     .filter(Boolean);
 }
 
-export function quinticProposals(ego, road, lanes, geometry) {
-  return generateProposals(ego, road, geometry, lateralTargets(lanes, geometry), lanes);
+export function quinticProposals(ego, road, lanes, geometry, requested) {
+  return generateProposals(ego, road, geometry, lateralTargets(lanes, geometry), lanes, {
+    requested,
+  });
 }
 
 export function quinticCandidates(ego, road, lanes, geometry) {
@@ -240,7 +242,7 @@ function generateProposals(
   geometry,
   targets,
   lanes,
-  { checkFeasibility = true, dictionary = terminalStates } = {},
+  { checkFeasibility = true, dictionary = terminalStates, requested } = {},
 ) {
   const mapped = !!road?.samples;
   const station = ego.station ?? ego.x;
@@ -269,31 +271,38 @@ function generateProposals(
     : [];
   const proposals = [...anchors, ...dictionary.longitudinal];
   const candidates = [];
+  // Filter before computing endpoints, retaining the original dictionary indices.
+  const profiles =
+    requested && new Set([...requested].map((id) => id.slice(0, id.lastIndexOf(':'))));
   for (const { lane, target, offset } of targets) {
     const settled =
       Math.abs(target - d0) < 1e-6 && Math.abs(lateralSpeed) < 1e-6 && Math.abs(across) < 1e-6;
     const skews = settled ? [0] : dictionary.skew;
     for (const [index, [dv, residual]] of proposals.entries()) {
+      const profile = index - anchors.length;
+      const kind =
+        profile >= 0
+          ? 'p' + profile
+          : anchors[index][0] === 0
+            ? 'cruise'
+            : anchors[index][0] === -forward
+              ? 'stop'
+              : 'limit';
+      const prefix = `q:${lane}:${offset}:${kind}`;
+      if (profiles && !profiles.has(prefix)) continue;
       const speed = Math.max(0, forward + dv);
       const distance = (duration * (forward + speed)) / 2 + residual;
       if (distance < 0) continue;
       const end = frenetEndpoint(line, start, distance, target, speed);
       if (!end) continue;
-      const profile = index - anchors.length;
       for (const [phase, skew] of skews.entries()) {
         // Keep every timing at lane centers and for cruise, limit and stop.
         if (offset && profile >= 0 && (profile + offset - phase) % skews.length !== 0) continue;
+        const id = `${prefix}:${skew}`;
+        if (requested && !requested.has(id)) continue;
         const proposal = sample(end.terminal, end.rate, lane, skew);
         // Use the physical lane and offset slot, never the score or enumeration order.
-        const kind =
-          profile >= 0
-            ? 'p' + profile
-            : anchors[index][0] === 0
-              ? 'cruise'
-              : anchors[index][0] === -forward
-                ? 'stop'
-                : 'limit';
-        proposal.id = `q:${lane}:${offset}:${kind}:${skew}`;
+        proposal.id = id;
         candidates.push(proposal);
       }
     }
@@ -301,12 +310,17 @@ function generateProposals(
 
   for (const a of accelerationLevels) {
     for (const lane of lanes) {
+      const id = `a:${lane}:${a}`;
+      if (requested && !requested.has(id)) {
+        if (ego.speed === 0 && a === 0) return candidates;
+        continue;
+      }
       const target = (lane * geometry.laneWidth) / 2;
       const curve = constantAccelerationCurve(line, start, ego.speed, angle(yaw), a, target);
       const path = rollout(curve, lane, 0, a);
       if (path)
         candidates.push({
-          id: `a:${lane}:${a}`,
+          id,
           progress: path.points.at(-1)[0] - station,
           path: () => path,
         });

@@ -109,4 +109,9 @@ The [headless episode API](episodes.md) supports external motion selection, expe
 
 ## Phase 4 implementation
 
-[Training and evaluation](training.md) now supports Gymnasium, a batched Stable-Baselines3 environment, PPO and SPO. JSON episodes can be replayed in the standalone viewer. The Python package runs the existing JavaScript simulation in a persistent Node process. Profiling and native engine decisions remain open.
+[Training and evaluation](training.md) now supports Gymnasium, a batched Stable-Baselines3 environment, PPO and SPO. JSON episodes can be replayed in the standalone viewer. The Python package runs the existing JavaScript simulation in a persistent Node process.
+
+
+## Phase 5 implementation
+
+[Throughput and native integration](throughput.md) records the measurements, optional PufferDrive and OpenGigaFlow vector adapters and the proposed native experiment. Sparse policy actions now skip unrelated candidate paths. One and two Node workers produced identical evaluation logs after a traffic isolation fix. The next performance step is a bounded native prototype with trace comparisons before committing to a port. The story still consumes the pinned Journey release.

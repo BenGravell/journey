@@ -585,7 +585,7 @@ function actionAt({ actions, speeds, headings }, i, hz) {
   return intervalAction(speeds[i], speeds[i + 1], Math.atan2(Math.sin(turn), Math.cos(turn)), hz);
 }
 
-function proposalContext(ego, road) {
+function proposalContext(ego, road, requested) {
   // The viewer may request the other paths after the simulation has advanced.
   // Keep the inputs used by deferred rollouts and scoring at this tick.
   ego = { ...ego };
@@ -621,7 +621,7 @@ function proposalContext(ego, road) {
     geometry.leftClearance = Math.max(outerClearance, left - (lanes.length - 1) * laneWidth);
     geometry.rightClearance = Math.max(outerClearance, right);
   }
-  const proposals = quinticProposals(ego, road, lanes, geometry);
+  const proposals = quinticProposals(ego, road, lanes, geometry, requested);
   return { ego, start, unrestricted, limitAt, geometry, proposals };
 }
 
@@ -631,9 +631,10 @@ function emergencyBrake(ego, road) {
 }
 
 // Policies can request one rollout without predicting traffic or scoring other paths.
-export function motionChoices({ ego, road }) {
-  const { proposals } = proposalContext(ego, road);
-  proposals.push({ id: 'brake', path: () => emergencyBrake(ego, road) });
+export function motionChoices({ ego, road }, requested) {
+  const { proposals } = proposalContext(ego, road, requested);
+  if (!requested || requested.has('brake'))
+    proposals.push({ id: 'brake', path: () => emergencyBrake(ego, road) });
   return proposals;
 }
 
