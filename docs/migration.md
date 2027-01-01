@@ -105,4 +105,8 @@ Local Node v24.22.3, two sequential runs in one process, seed 23, Stockholm leg 
 
 ## Phase 3 implementation
 
-The [headless episode API](episodes.md) supports external motion selection, expert actions and checkpointed JSON replay. The mission simulation owns actor IDs. The browser worker still advances on its first request and can hold a completed mission for display. Headless episodes expose tick zero and stop on arrival, collision or truncation. Python bindings, vectorization, rewards, and opening replay files in the viewer remain future work.
+The [headless episode API](episodes.md) supports external motion selection, expert actions and checkpointed JSON replay. The mission simulation owns actor IDs. The browser worker still advances on its first request and can hold a completed mission for display. Headless episodes expose tick zero and stop on arrival, collision or truncation.
+
+## Phase 4 implementation
+
+[Training and evaluation](training.md) now supports Gymnasium, a batched Stable-Baselines3 environment, PPO and SPO. JSON episodes can be replayed in the standalone viewer. The Python package runs the existing JavaScript simulation in a persistent Node process. Profiling and native engine decisions remain open.

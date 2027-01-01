@@ -32,7 +32,9 @@ End speed describes the end of the five-second proposal. Only the first interval
 
 `replay(log, onFrame)` reconstructs the drive without invoking the expert, calls the optional synchronous callback with tick zero and each following snapshot, and returns the last observation. Incompatible versions, unavailable actions and checkpoint mismatches throw. Checkpoints detect sampled divergence and are not an authentication mechanism. Reproduce recordings with the same revision and runtime. Bump the engine compatibility number when transition or action semantics change. The data digest test checks that version identifiers match the bundled JSON.
 
-The standalone web viewer does not yet import recording files. The callback can be used to collect poses or inspect a failed episode in Node.
+Select **Open replay** in the standalone viewer and choose a recording JSON file. The worker reconstructs one frame at a time, checking the recorded checkpoints. The map shows time, the next action and the final outcome. You can pause, restart, pan and zoom. Route edits, ambulance changes and expert score overlays are unavailable during playback. Select **Live drive** to return to the planner.
+
+For a fixed vocabulary, `actionMask(ids)` returns availability booleans in input order without generating the full action menu. It returns all false after an episode ends.
 
 ## Reference drive
 

@@ -2,8 +2,23 @@ import { redirectMission, startMission, stepMission } from './mission.js';
 import { missionFrame } from './missionFrame.js';
 import { setEmergencyMode } from './roadPlanner.js';
 
-let state;
+import { replayFrames } from '../../episode.js';
+
+let state, frames;
 self.onmessage = ({ data }) => {
+  if (data?.recording || frames) {
+    try {
+      if (data?.recording) {
+        frames = replayFrames(data.recording);
+        frames.next(); // The host already has tick zero.
+      }
+      const { value, done } = frames.next();
+      if (!done) self.postMessage({ ...value, car: value.ego, distance: value.ego.station });
+    } catch (error) {
+      self.postMessage({ replayError: error.message });
+    }
+    return;
+  }
   if (data?.update) {
     state = redirectMission(state, data.update);
     return;

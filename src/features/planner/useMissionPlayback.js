@@ -32,10 +32,19 @@ function preparePlan(plan) {
 
 export const accelerationTrailSamples = 25;
 
-export default function useMissionPlayback(running, draw) {
-  const [initial, setInitial] = useState(initialFrame);
+export default function useMissionPlayback(running, draw, playbackLog) {
+  const [initial, setInitial] = useState(() => {
+    if (!playbackLog) return initialFrame();
+    const { first, recording } = playbackLog;
+    return {
+      ...initialFrame(recording.config.leg),
+      ...first,
+      car: first.ego,
+      distance: first.ego.station,
+    };
+  });
   const [state, setState] = useState(initial);
-  const [emergencyMode, setEmergencyMode] = useState(false);
+  const [emergencyMode, setEmergencyMode] = useState(playbackLog?.first.ego.emergencyMode ?? false);
   const [failed, setFailed] = useState(false);
   const canvas = useRef(null);
   const paint = useRef(null);
@@ -174,8 +183,8 @@ export default function useMissionPlayback(running, draw) {
   const { setSelecting } = controls;
 
   useLayoutEffect(() => {
-    if (state.complete) setSelecting((mode) => mode ?? 'destination');
-  }, [state.complete, setSelecting]);
+    if (!playbackLog && state.complete) setSelecting((mode) => mode ?? 'destination');
+  }, [playbackLog, state.complete, setSelecting]);
 
   useLayoutEffect(() => {
     const surface = canvas.current;
@@ -211,6 +220,7 @@ export default function useMissionPlayback(running, draw) {
 
   useLayoutEffect(() => {
     const overview =
+      !playbackLog &&
       !initial.road.trip &&
       initial.leg === 0 &&
       !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -227,6 +237,10 @@ export default function useMissionPlayback(running, draw) {
     worker.onerror = () => setFailed(true);
     worker.onmessage = ({ data }) => {
       if (playback.current !== clock) return;
+      if (data.replayError) {
+        setFailed(data.replayError);
+        return;
+      }
       if (clock.pendingFinish) {
         data = shortenFrame(data, clock.next ?? clock.current, clock.pendingFinish);
         clock.pendingFinish = null;
@@ -240,13 +254,14 @@ export default function useMissionPlayback(running, draw) {
       } else clock.queued = data;
     };
     clock.start = {
+      recording: playbackLog?.recording,
       leg: initial.leg,
       mission: initial.road.mission,
       seed: initial.seed,
       trip: initial.road.trip,
     };
     return () => worker.terminate();
-  }, [initial]);
+  }, [initial, playbackLog]);
 
   useLayoutEffect(() => {
     const clock = playback.current;
@@ -264,8 +279,10 @@ export default function useMissionPlayback(running, draw) {
     if (running) paint.current?.();
   }, [controls.selecting, running]);
 
+  const replayEnded = !!playbackLog && state.tick === playbackLog.recording.actions.length;
   useLayoutEffect(() => {
-    if (!running || failed) return;
+    if (replayEnded) playbackLog.onEnd();
+    if (!running || failed || replayEnded) return;
     const clock = playback.current;
     let request, last;
     function tick(now) {
@@ -299,7 +316,7 @@ export default function useMissionPlayback(running, draw) {
     }
     request = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(request);
-  }, [running, initial, failed]);
+  }, [running, initial, failed, playbackLog, replayEnded]);
 
   function jump(leg, mission = state.road.mission) {
     cancelRoute();

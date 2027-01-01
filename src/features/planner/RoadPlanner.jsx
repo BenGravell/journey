@@ -359,7 +359,7 @@ function MissionCompletion() {
   );
 }
 
-export default function HighwayPlanner({ running, guideTitle, onCloseGuide }) {
+export default function HighwayPlanner({ running, guideTitle, onCloseGuide, playbackLog }) {
   const [visibilityOpen, setVisibilityOpen] = useState(false);
   const [metricsOpen, setMetricsOpen] = useState(false);
   const [minimapOpen, setMinimapOpen] = useState(true);
@@ -374,21 +374,25 @@ export default function HighwayPlanner({ running, guideTitle, onCloseGuide }) {
     controls,
     emergencyMode,
     setEmergencyMode,
-  } = useMissionPlayback(running, (ctx, colors, width, height, frame, map, intro, camera) =>
-    drawPlanner(
-      ctx,
-      colors,
-      width,
-      height,
-      frame,
-      visibility,
-      map,
-      intro,
-      camera,
-      duration,
-      emergencyMode,
-    ),
+  } = useMissionPlayback(
+    running,
+    (ctx, colors, width, height, frame, map, intro, camera) =>
+      drawPlanner(
+        ctx,
+        colors,
+        width,
+        height,
+        frame,
+        visibility,
+        map,
+        intro,
+        camera,
+        duration,
+        emergencyMode,
+      ),
+    playbackLog,
   );
+  if (failed && playbackLog) return <p role="alert">Replay stopped. {String(failed)}</p>;
   if (failed) return <p role="alert">Couldn’t run the planner. Please reload the page.</p>;
   const { ego, plan, road } = state;
   const currentLimit = egoLimit(road.limitAt(ego.station), emergencyMode);
@@ -480,6 +484,7 @@ export default function HighwayPlanner({ running, guideTitle, onCloseGuide }) {
               </svg>
               <select
                 aria-label="Jump to leg"
+                disabled={!!playbackLog}
                 value={leg}
                 onChange={(event) => jumpToLeg(Number(event.target.value))}
               >
@@ -495,7 +500,7 @@ export default function HighwayPlanner({ running, guideTitle, onCloseGuide }) {
                   label="Previous leg"
                   icon={<StepBack size={18} />}
                   size="sm"
-                  isDisabled={leg <= 0}
+                  isDisabled={!!playbackLog || leg <= 0}
                   onClick={() => jumpToLeg(leg - 1)}
                 />
                 <IconButton
@@ -503,7 +508,7 @@ export default function HighwayPlanner({ running, guideTitle, onCloseGuide }) {
                   label="Next leg"
                   icon={<StepForward size={18} />}
                   size="sm"
-                  isDisabled={state.complete && !next}
+                  isDisabled={!!playbackLog || (state.complete && !next)}
                   onClick={() => jumpToLeg(leg + 1)}
                 />
               </section>
@@ -511,6 +516,7 @@ export default function HighwayPlanner({ running, guideTitle, onCloseGuide }) {
                 <IconButton
                   className="highway-scene-button"
                   label="Choose destination"
+                  isDisabled={!!playbackLog}
                   icon={<Goal size={18} />}
                   size="sm"
                   aria-pressed={controls.selecting === 'destination'}
@@ -519,6 +525,7 @@ export default function HighwayPlanner({ running, guideTitle, onCloseGuide }) {
                 <IconButton
                   className="highway-scene-button"
                   label="Teleport"
+                  isDisabled={!!playbackLog}
                   tooltip="Teleport to a road"
                   icon={<Orbit size={18} />}
                   size="sm"
@@ -530,6 +537,7 @@ export default function HighwayPlanner({ running, guideTitle, onCloseGuide }) {
                 <Button
                   className="mission-reset-button highway-scene-button"
                   label="Default mission"
+                  isDisabled={!!playbackLog}
                   icon={<Undo2 size={15} />}
                   size="sm"
                   onClick={() => {
@@ -581,6 +589,7 @@ export default function HighwayPlanner({ running, guideTitle, onCloseGuide }) {
           <IconButton
             className="highway-scene-button emergency-mode"
             label="Emergency mode"
+            isDisabled={!!playbackLog}
             tooltip={
               emergencyMode
                 ? 'Turn off emergency mode'
@@ -591,7 +600,18 @@ export default function HighwayPlanner({ running, guideTitle, onCloseGuide }) {
             onClick={() => setEmergencyMode((active) => !active)}
           />
         </nav>
-        {controls.notice && <output className="map-notice">{controls.notice}</output>}
+        {playbackLog && (
+          <output className="map-notice" aria-label="Replay status">
+            Replay · {state.time.toFixed(1)} s ·{' '}
+            {state.reason ??
+              (state.tick === playbackLog.recording.actions.length
+                ? 'finished'
+                : playbackLog.recording.actions[state.tick])}
+          </output>
+        )}
+        {!playbackLog && controls.notice && (
+          <output className="map-notice">{controls.notice}</output>
+        )}
         <section className="highway-visibility" aria-label="Scene visibility">
           <IconButton
             className="highway-scene-button highway-visibility-trigger"
@@ -642,7 +662,7 @@ export default function HighwayPlanner({ running, guideTitle, onCloseGuide }) {
           aria-controls="planner-metrics"
           onClick={() => setMetricsOpen((open) => !open)}
         />
-        {state.complete && <MissionCompletion />}
+        {state.complete && !playbackLog && <MissionCompletion />}
       </figure>
       {guideTitle && <HighwayAbout title={guideTitle} onClose={onCloseGuide} />}
     </section>

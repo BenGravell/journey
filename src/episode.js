@@ -124,6 +124,13 @@ export function createSimulation(options) {
     return structuredClone(menu);
   }
 
+  // Check a fixed policy vocabulary without evaluating hundreds of unrelated paths.
+  function actionMask(ids) {
+    if (reason) return ids.map(() => false);
+    const byId = new Map(proposals().map((p) => [p.id, p]));
+    return ids.map((id) => Boolean(byId.get(id)?.path()));
+  }
+
   function step(action) {
     if (reason) throw new Error('Episode ended. Call reset() before stepping.');
     let selected;
@@ -166,10 +173,10 @@ export function createSimulation(options) {
   }
 
   reset(options);
-  return { reset, observe, actions, step, recording };
+  return { reset, observe, actions, actionMask, step, recording };
 }
 
-export function replay(log, onFrame) {
+export function* replayFrames(log) {
   if (!log || !Object.keys(version).every((key) => log.version?.[key] === version[key]))
     throw new Error('Incompatible Journey replay version or data');
   if (
@@ -193,10 +200,19 @@ export function replay(log, onFrame) {
       )
         throw new Error('Replay diverged at tick ' + frame.tick);
     }
+    if (frame.tick === log.actions.length && index !== log.checkpoints.length)
+      throw new Error('Unexpected replay checkpoints');
+    return frame;
+  }
+  yield verify(sim.observe());
+  for (const id of log.actions) yield verify(sim.step(id).observation);
+}
+
+export function replay(log, onFrame) {
+  let final;
+  for (const frame of replayFrames(log)) {
+    final = frame;
     onFrame?.(frame);
   }
-  verify(sim.observe());
-  for (const id of log.actions) verify(sim.step(id).observation);
-  if (index !== log.checkpoints.length) throw new Error('Unexpected replay checkpoints');
-  return sim.observe();
+  return final;
 }

@@ -59,6 +59,8 @@ test('every Stockholm leg exposes its expert choice and a score-free step reprod
     const menu = sim.actions();
     const ids = new Set(menu.map((a) => a.id));
     assert.equal(ids.size, menu.length);
+    const vocabulary = ['brake', 'a:0:0', 'a:-4:0', 'q:0:0:p4:0.14', 'missing'];
+    assert.deepEqual(sim.actionMask(vocabulary), vocabulary.map((id) => ids.has(id)));
     assert.ok(ids.has('brake'));
     const expert = sim.step('expert');
     assert.ok(ids.has(expert.action));

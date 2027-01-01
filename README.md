@@ -33,7 +33,18 @@ const log = JSON.parse(JSON.stringify(sim.recording()));
 console.log(replay(log).ego);
 ```
 
-See the [episode API](docs/episodes.md) for action IDs, observations, termination and deterministic replay. The existing startMission and stepMission functions still drive the interactive viewer. Kinegami consumes the separate journey/viewer and journey/motion exports. Python training remains a [later phase](docs/migration.md).
+See the [episode API](docs/episodes.md) for action IDs, observations, termination and deterministic replay. The existing startMission and stepMission functions still drive the interactive viewer. Kinegami consumes the separate journey/viewer and journey/motion exports. Use **Open replay** in the standalone app to inspect an episode JSON file.
+
+## Reinforcement learning
+
+With Python 3.11+ and Node.js 24 on PATH, install the training extra in a virtual environment and run both algorithms from the repository root.
+
+```sh
+python -m pip install ".[train]"
+python -m journey_gym.train --algo both --steps 16384 --envs 4 --episodes 6 --eval-horizon 256 --expert --out runs/first
+```
+
+[Training and evaluation](docs/training.md) covers CPU installation, Gymnasium, Stable-Baselines3 PPO, Simple Policy Optimization, observations, rewards and replay. Results are saved under the specified run directory.
 
 ## Verify and build
 

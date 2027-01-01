@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "journey-gym"
+version = "0.1.0"
+description = "Gymnasium driving episodes in Journey's Stockholm simulator (requires Node.js 24)"
+requires-python = ">=3.11"
+dependencies = ["gymnasium>=1.1,<2", "numpy>=1.26,<3"]
+
+[project.optional-dependencies]
+train = ["stable-baselines3==2.9.2", "torch>=2.3,<3"]
+
+[tool.setuptools]
+packages = ["journey_gym", "journey_gym.engine"]
+package-dir = {"journey_gym.engine" = "src"}
+include-package-data = false
+
+[tool.setuptools.package-data]
+journey_gym = ["worker.mjs", "package.json", "DATA.md"]
+"journey_gym.engine" = [
+  "episode.js", "replayVersion.json", "features/planner/*.js", "features/planner/*.json",
+  "features/planner/atlas/city/*.json", "model/rollout.js",
+  "visualization/carGeometry.js", "visualization/trajectoryPose.js",
+]
+
+[tool.setuptools.exclude-package-data]
+"journey_gym.engine" = ["features/planner/*.test.js"]
