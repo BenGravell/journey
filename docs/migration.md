@@ -4,17 +4,15 @@ Proposal based on Kinegami at `204f907`. Package names below are illustrative.
 
 ## Migration log
 
-The [Journey repository](https://github.com/BenGravell/journey) was initialized separately. The first local extraction keeps both projects runnable during the transition.
+Journey owns the viewer, simulation, training adapters and atlas. Kinegami owns the story, exports the dictionary and pins an immutable Journey source archive with an npm integrity digest.
 
-- [x] Copy the simulator, guide, workers, Pixi map, atlas and tests into the Journey checkout. Keep Kinegami's current implementation in place.
-- [x] Add a standalone React host and source entry points for the viewer, headless expert simulation and motion library. Use theme font fallbacks so the new app does not load Kinegami font files.
-- [x] Capture reference observations at ticks 1 and 12 on Stockholm legs 0 and 2, seed 23. Exercise the production build at a nested URL in Chromium.
-- [ ] Extend the reference traces to reroutes, emergency driving and the full default drive. The original ambulance test at mission.test.js line 403 fails in Kinegami because traffic does not stop simultaneously. Journey checks the individual stops and subsequent resumption without changing simulation code.
-- [ ] Package a pinned release. The first production build has a 5.36 MB entry script and 4.42 MB and 4.39 MB worker scripts before compression. Investigate duplicate map data before distributing. Keep motion imports free of the atlas.
-- [ ] Prove consumption from a clean story checkout, including its service worker. Switch Kinegami imports and remove duplicate code only after parity. Transfer builders and update the learning workflow.
-- [ ] Expose external policy control, replay and a Gymnasium prototype. Benchmark before selecting a native implementation.
+- [x] Extract the standalone drive, map, workers, tests and lightweight motion imports.
+- [x] Switch the story to the package and remove its planner tree. The first pin was a90f43a.
+- [x] Add external action control, replay, Gymnasium, PPO, SPO and throughput measurements.
+- [x] Move map builders and tests, export viewer CSS, record full-drive and event traces, and automate package checks and tagged releases.
+- [ ] Prototype native batched simulation with PufferLib in Phase 7.
 
-## Decision
+## Original design
 
 Create one Journey repository with a playable standalone app, an embeddable viewer and a headless simulation library. Keep Kinegami as a consumer of pinned releases. Start by moving the working JavaScript and adding TypeScript at public boundaries. Keep React, Vite and the Pixi renderer. Give Python users a Gymnasium interface. If native training performance becomes a priority, target one Rust implementation built for both Python and the browser.
 
@@ -45,7 +43,7 @@ These are module boundaries. Initially publish just a lightweight motion package
 Preserve the current component contract. With a default React export the only chapter code change should be the import.
 
 ```jsx
-const HighwayPlanner = lazy(() => import('@journey/viewer'))
+const HighwayPlanner = lazy(() => import('journey/viewer'))
 
 <HighwayPlanner
   key={playbackRun}
@@ -115,3 +113,19 @@ The [headless episode API](episodes.md) supports external motion selection, expe
 ## Phase 5 implementation
 
 [Throughput and native integration](throughput.md) records the measurements, optional PufferDrive and OpenGigaFlow vector adapters and the proposed native experiment. Sparse policy actions now skip unrelated candidate paths. One and two Node workers produced identical evaluation logs after a traffic isolation fix. The next performance step is a bounded native prototype with trace comparisons before committing to a port. The story still consumes the pinned Journey release.
+
+## Phase 6 repository independence
+
+Use `journey/viewer.css` alongside the viewer. Vite resolves worker modules and tile URLs directly. The story keeps its service worker and chapter controls. The optional [atlas builders](stockholm-nvdb.md#rebuild) need only this checkout and their data sources.
+
+**Bundle investigation.** The baseline production build emitted 5,364,469 bytes for the standalone entry and 4,428,055 and 4,390,933 bytes for the mission and route workers. All three embed the same corner patches, nodes and crossings through static cityMap imports. Those three arrays account for about 3.2 MB per bundle before compression. The story loads the viewer lazily. Preserve synchronous Node imports and the independent workers for this release. A future optimization could give all three browser contexts one content-addressed map URL and measure startup, offline cache upgrades and memory before changing the loader.
+
+**Behavior checks.** Run `npm run test:traces` with Node 24. The baseline at d583d22 covers the full 6,671-tick default drive, a 50-tick acceleration collision and a 100-tick reroute with emergency mode switched on and off. Rows start at tick zero and contain the selected motion ID, event, ordered contact types, x, y, heading and speed. Actions and events match exactly. Tolerances are 0.0001 m, 0.0001 m/s and 0.000001 rad. Only regenerate with `node scripts/traces.mjs --record` after reviewing intentional behavior changes. Additional Phase 7 checks should cover policy masks, rewards and individual actor trajectories.
+
+**Release procedure.** CI runs simulator, trace, browser, Python and atlas tests. It checks public exports and compares the dictionary against Kinegami main. Locally run `node scripts/check-story.mjs ../kinegami/web/src/features/rollout/terminalStates.json` or pass any exported fixture path. After updating the package version and lockfile, push a matching v-prefixed version tag to publish a GitHub source release automatically after verification. Kinegami pins the full commit SHA with npm's lockfile integrity check. Rebuild and test the story before deploying. Restore the previous package manifest, lockfile and matching stylesheet import together for rollback.
+
+## Phase 7 native batched simulation
+
+Use PufferLib and proceed with a native batched simulation prototype while preserving browser compatibility and deterministic replay.
+
+Start with one seeded Stockholm leg, a contiguous CPU batch and the PufferLib native environment interface. Compare against frozen JS traces before adding CUDA or replacing any production logic. Keep the existing browser build and recording format working. Require a recorded policy episode to replay in the viewer, verify event and motion selection parity, and benchmark end-to-end learner speed and peak memory at matched world counts. Evaluate one shared kernel for Python and browser WASM before committing to a port. See the [experiment plan](throughput.md#next-experiment).

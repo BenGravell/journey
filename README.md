@@ -55,7 +55,11 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-The browser test serves the production output at /journey/. Deploy the contents of dist/ as static files. Map tiles load on demand. The atlas is included in this checkout, while its rebuild scripts still live in Kinegami. The [road data notes](docs/stockholm-nvdb.md) and [historical playback profile](docs/stockholm-playback.md) refer to that original project.
+The browser test serves the production output at /journey/. Deploy the contents of dist/ as static files. Map tiles load on demand. The atlas and its [optional rebuild tools](docs/stockholm-nvdb.md#rebuild) live here. See the [historical playback profile](docs/stockholm-playback.md) for the original story measurements.
+
+## Embed and release
+
+Import `journey/viewer.css` once and lazy-load `journey/viewer` in a React host. Use `journey/motion` for synchronous figures and `journey` for the headless simulator. The [migration plan](docs/migration.md#phase-6-repository-independence) describes compatibility checks, release tags and rollback.
 
 ## Credits
 

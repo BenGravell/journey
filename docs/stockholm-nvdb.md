@@ -22,7 +22,10 @@ NVDB Bredd is a roadway width, sometimes a minimum or a design value. It can inc
 
 ## Rebuild
 
-Use the project dev dependencies. The committed roads.json contains OSM widths. If regenerating that file, first run the existing city builder with the original Stockholm extract.
+Run these commands from the Journey root. Install optional tools with `python -m pip install -e ".[atlas]"`, `npm ci` and `npx playwright install chromium`. Keep raw sources and private credentials under the ignored `.tools/` directory. Run `python -m unittest discover -s atlas-tests -p "test_stockholm*.py"` to check geometry and width matching offline.
+
+Use the [Stockholm OSM extract](https://download.bbbike.org/osm/bbbike/Stockholm/) and preserve its date and digest when rebuilding. A newer extract can change the road graph and the replay version. The shipped atlas needs no rebuild.
+The committed roads.json contains OSM widths. If regenerating that file, first run the existing city builder with the original Stockholm extract.
 
 ```sh
 python -m scripts.stockholm_city .tools/city.osm.pbf --roads-only
@@ -40,16 +43,26 @@ The two raw responses are cached in .tools/nvdb. Both the key and cache are igno
 
 Every shared OSM node has one pavement radius. Changes spread along connected roads, including short links, and ease into the adjoining widths. A grade-separated crossing without a shared node does not transfer width. The canvas draws the same tapered discs used for the vehicle footprint check. Routing retains the original OSM nodes.
 
-[Trafikverket's lane numbering](https://bransch.trafikverket.se/contentassets/50e12058cb4747ea9809b2ffa8c3dbe2/viktiga-begrepp-att-kanna-till-for-pms-systemen_justerad_pdf_2024-07-03.pdf) starts at K1 on the right and distinguishes ramp lanes. For one-way through roads, Kinegami matches continuations using heading, class and name. It keeps K1 and the other through lanes in order and opens or closes the extra lane on the left. This is a simulator assumption where lane connections are missing. A ramp branch is handled separately at a fork. Both the planner and the divider lines use a cubic transition extending 18 m on each side of the change. Junction rounding, ramp handoffs and curvature corrections can move the planner reference locally.
+[Trafikverket's lane numbering](https://bransch.trafikverket.se/contentassets/50e12058cb4747ea9809b2ffa8c3dbe2/viktiga-begrepp-att-kanna-till-for-pms-systemen_justerad_pdf_2024-07-03.pdf) starts at K1 on the right and distinguishes ramp lanes. For one-way through roads, Journey matches continuations using heading, class and name. It keeps K1 and the other through lanes in order and opens or closes the extra lane on the left. This is a simulator assumption where lane connections are missing. A ramp branch is handled separately at a fork. Both the planner and the divider lines use a cubic transition extending 18 m on each side of the change. Junction rounding, ramp handoffs and curvature corrections can move the planner reference locally.
 
 After updating either atlas data file, run the turn audit from the repository root to regenerate the corner patches and restrictions.
 
 ```sh
-node web/scripts/stockholm-corners.mjs
+node scripts/stockholm-corners.mjs
 ```
 
-Then regenerate the transparent road tiles from the updated pavement and corner geometry. Run this from `web/` with Playwright Chromium installed.
+Then regenerate the transparent road tiles from the updated pavement and corner geometry. Run this from the repository root with Playwright Chromium installed.
 
 ```sh
 node scripts/stockholm-roads.mjs
 ```
+
+For optional visual layers, run the local crop builder before the wider city builder. Repeat the two OSM commands with `--vectors` for the detailed vector overlays.
+
+```sh
+python -m scripts.stockholm_map .tools/city.osm.pbf --rgb .tools/stockholm-rgb.npy
+python -m scripts.stockholm_city .tools/city.osm.pbf --scenery-only
+python -m scripts.stockholm_scenery
+```
+
+Review changed assets, verify the atlas and dictionary digests in `src/replayVersion.json`, then run the test suite before releasing a new pack.

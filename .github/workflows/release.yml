@@ -1,0 +1,60 @@
+name: Journey checks and releases
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: npm test
+      - run: npm run test:traces
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install -e ".[train,atlas]"
+      - run: python -m unittest discover -s tests -v
+      - run: python -m unittest discover -s atlas-tests -v
+      - name: Fetch the story's exported dictionary
+        uses: actions/checkout@v4
+        with:
+          repository: BenGravell/kinegami
+          ref: main
+          path: story
+          persist-credentials: false
+          sparse-checkout: web/src/features/rollout
+      - run: node scripts/check-story.mjs story/web/src/features/rollout/terminalStates.json
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Publish the verified source release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --title "Journey $GITHUB_REF_NAME"

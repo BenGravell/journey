@@ -1,14 +1,15 @@
 {
   "name": "journey",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test",
-    "test:browser": "playwright test"
+    "test:browser": "playwright test",
+    "test:traces": "node scripts/traces.mjs"
   },
   "dependencies": {
     "@astryxdesign/core": "0.7.17",
@@ -26,6 +27,7 @@
   "exports": {
     ".": "./src/simulation.js",
     "./viewer": "./src/features/planner/RoadPlanner.jsx",
-    "./motion": "./src/motion.js"
+    "./motion": "./src/motion.js",
+    "./viewer.css": "./src/viewer.css"
   }
 }
