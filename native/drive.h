@@ -76,8 +76,7 @@ static inline double j_station(const Drive *d) {
   return q;
 }
 
-static inline int j_hit(const Drive *d) {
-  const double *b = lead_car[d->tick];
+static inline int j_overlap(const Drive *d, const double *b) {
   double c = cos(d->heading), s = sin(d->heading), u = cos(b[2]), v = sin(b[2]);
   double x = b[0] - d->x + center_offset * (u - c),
          y = b[1] - d->y + center_offset * (v - s);
@@ -99,12 +98,13 @@ static inline void j_observe(const Drive *d, float *obs) {
   obs[4] = d->tick / (double)J_TICKS;
 }
 
-static inline double j_step(Drive *d, int index) {
+static inline double j_move(Drive *d, double a, double target, double *lat) {
   // First interval of constantAccelerationCurve, retaining Frenet coordinates.
-  double a = accel[index], travel = 0.1 * (d->speed + 0.05 * a);
+  double travel = 0.1 * (d->speed + 0.05 * a);
   double length = fmax(5, 1.5 * d->speed);
   Frame f = j_line(d->q);
-  double yaw = d->heading - atan2(f.s, f.c), correction = -d->d / length - yaw;
+  double yaw = d->heading - atan2(f.s, f.c),
+         correction = (target - d->d) / length - yaw;
   double mid_q = d->q + 0.5 * travel * cos(yaw) / (f.length - d->d * f.turn);
   double mid_d = d->d + 0.5 * travel * sin(yaw);
   Frame mid = j_line(mid_q);
@@ -122,7 +122,14 @@ static inline double j_step(Drive *d, int index) {
   d->speed += 0.1 * a;
   d->station = j_station(d);
   d->tick++;
-  d->collision = j_hit(d);
-  return (d->station - previous) / 2 - 0.1 * fmax(0, d->speed - 20) -
+  *lat = lateral;
+  return d->station - previous;
+}
+
+static inline double j_step(Drive *d, int index) {
+  double lateral, a = accel[index];
+  double progress = j_move(d, a, 0, &lateral);
+  d->collision = j_overlap(d, lead_car[d->tick]);
+  return progress / 2 - 0.1 * fmax(0, d->speed - 20) -
          0.005 * (a * a + lateral * lateral) - 100 * d->collision;
 }

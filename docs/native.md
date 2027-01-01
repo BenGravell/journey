@@ -69,4 +69,4 @@ Simulation-only figures are the median of three runs after warmup. They include 
 
 **Parity gate.** Ten worlds over two episodes each covered 1,000 transitions with constant and randomized actions. The test compares observations, rear-axle pose, speed, station and final observations at absolute tolerance 1e-6 and rewards at 1e-5. Collision flags, time limits, requested action IDs in JS and the frozen collision contacts must match. The upstream evaluator completed 200 steps across four episodes.
 
-[Phase 8](migration.md#phase-8-reactive-traffic-and-lane-changes) adds reactive traffic, held-out seeds and lane changes before evaluating GPU acceleration. The plan includes per-tick comparison, browser replay and separate timings for simulation, inference and learner updates.
+[Phase 8](freeway.md) adds a separate reactive traffic task, CPU benchmarks, device options and held-out replay.

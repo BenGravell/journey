@@ -34,12 +34,16 @@ def encode(state):
 
 class Batch(VecEnv):
     render_mode = None
+    features = 5
+    ids = IDS
 
     def __init__(self, n):
         if not 1 <= n <= 1_000_000:
             raise ValueError("Invalid batch size")
-        super().__init__(n, spaces.Box(-1, 1, (5,), np.float32), spaces.Discrete(len(IDS)))
-        self.obs = np.empty((n, 5), np.float32)
+        super().__init__(
+            n, spaces.Box(-1, 1, (self.features,), np.float32), spaces.Discrete(len(self.ids))
+        )
+        self.obs = np.empty((n, self.features), np.float32)
         self.final = np.empty_like(self.obs)
         self.actions = np.empty(n, np.float32)
         self.rewards = np.empty(n, np.float32)
@@ -54,7 +58,7 @@ class Batch(VecEnv):
         if (
             actions.shape != (self.num_envs,)
             or actions.dtype.kind not in "iu"
-            or np.any((actions < 0) | (actions >= len(IDS)))
+            or np.any((actions < 0) | (actions >= len(self.ids)))
         ):
             raise ValueError("Expected one legal acceleration index per world")
         self.actions[:] = actions
@@ -83,9 +87,12 @@ class Batch(VecEnv):
 
 
 class Native(Batch):
+    library = LIB
+    columns = 6
+
     def __init__(self, n):
         super().__init__(n)
-        lib = self.lib = ct.CDLL(str(LIB))
+        lib = self.lib = ct.CDLL(str(self.library))
         ptr = ct.c_void_p
         lib.journey_create.argtypes = [ct.c_int, ptr, ptr, ptr, ptr]
         lib.journey_create.restype = ptr
@@ -121,7 +128,7 @@ class Native(Batch):
     def snapshot(self):
         if not self.ready:
             raise RuntimeError("Reset before stepping")
-        data = np.empty((self.num_envs, 6), np.float64)
+        data = np.empty((self.num_envs, self.columns), np.float64)
         self.lib.journey_snapshot(self.handle, self.num_envs, data.ctypes.data)
         return data
 

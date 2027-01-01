@@ -11,7 +11,9 @@ Journey owns the viewer, simulation, training adapters and atlas. Kinegami owns 
 - [x] Add external action control, replay, Gymnasium, PPO, SPO and throughput measurements.
 - [x] Move map builders and tests, export viewer CSS, record full-drive and event traces, and automate package checks and tagged releases.
 - [x] Prototype native batched simulation with PufferLib in Phase 7.
-- [ ] Extend the native task to reactive traffic, multiple seeds and lane changes in [Phase 8](#phase-8-reactive-traffic-and-lane-changes).
+- [x] Extend the native task to reactive traffic, multiple seeds and lane changes in [Phase 8](#phase-8-reactive-traffic-and-lane-changes).
+
+- [ ] Benchmark CPU learner efficiency and driving quality in [Phase 9](#phase-9-cpu-training-and-policy-evaluation).
 
 ## Original design
 
@@ -138,6 +140,8 @@ The [native prototype and results](native.md) cover the opening five seconds of 
 
 ## Phase 8 reactive traffic and lane changes
 
+**CPU-first training.** Prioritize SIMD and AVX on ordinary CPUs. Keep a portable scalar path, dispatch only to supported instructions, and compare scalar, AVX2 and AVX-512 for correctness and speed. Use PyTorch's CPU kernels for the learner. Measure minibatch size, thread count and batch width on this laptop. Choose defaults from end-to-end results and report any change in update frequency. Keep GPU training experimental behind explicit device flags that pass through to the existing frameworks. Do not add a custom CUDA simulator or require GPU libraries.
+
 Expand the [Phase 7 PufferLib CPU prototype](native.md) in stages. Keep the existing five-second seed 23 scenario as a regression case and the JavaScript simulator as the reference for each new scenario. Preserve the browser deployment and recording format throughout.
 
 1. **Make traffic reactive.** Replace the recorded lead trajectory with per-world vehicle state and the reference traffic update rules. Start in one lane. Test closing gaps, braking, stopping and resuming. Add a case where changing the ego action changes another vehicle's behavior. Compare actor IDs, poses and speeds at every tick.
@@ -149,4 +153,25 @@ Expand the [Phase 7 PufferLib CPU prototype](native.md) in stages. Keep the exis
 
 For each stage, replay the same action sequences in native C and JavaScript. Require matching action masks, selected IDs, ordered contacts and termination ticks. Compare per-tick poses and reward components using documented tolerances. Run the WebAssembly parity check and open a recorded held-out policy drive in the production viewer. Preserve the existing collision and timeout tests.
 
-Defer CUDA work until these checks pass. Use the measured time breakdown to choose the next optimization. If inference or updates dominate, benchmark learner acceleration first. Consider GPU simulation only if the expanded CPU simulator limits end-to-end throughput and a matched benchmark justifies the added complexity.
+Keep CPU as the default. Allow explicit experimental accelerator selection without silently falling back to CPU. Use the measured time breakdown to choose the next optimization. If inference or updates dominate, benchmark learner acceleration first. Consider GPU simulation only if the expanded CPU simulator limits end-to-end throughput and a matched benchmark justifies the added complexity.
+
+### Phase 8 implementation
+
+[Freeway-v2 results and commands](freeway.md) cover six seconds of reactive through traffic with two ego lane targets, eight training seeds and four held-out seeds. The native CPU path and the test-only browser WASM share the transition code. The deployed viewer consumes ordinary Journey logs. The full route and scheduled NPC lane changes remain outside the experiment.
+
+Learner updates and inference accounted for about 86% of the 128-world PPO run. Next, compare learner settings at equal optimizer budgets and repeat the driving evaluation across training seeds. Keep accelerator testing opt-in on compatible hosts.
+
+At 128 worlds, PPO reached 29,633 steps/s and SPO reached 25,850. PPO collided on two of four held-out drives and SPO on none. Each algorithm used one training seed. This sample is too small to rank the policies. Scalar, AVX2 and AVX-512 produced identical test trajectories, with no consistent SIMD speedup. CUDA, XPU and DirectML remain experimental and unverified.
+
+## Phase 9 CPU training and policy evaluation
+
+Determine whether faster training produces better driving within a fixed CPU time budget. Keep Freeway-v2 and its evaluation seeds unchanged for direct comparison.
+
+1. Repeat the 16- and 128-world PPO and SPO baselines with at least three training seeds. Record hardware, software versions, thread counts, SIMD mode, rollout size, minibatch size, epochs and actual optimizer updates.
+2. Profile policy inference and updates first. Compare thread counts and minibatches at equal transition budgets and separately at equal optimizer update counts. Measure time to reach the same held-out performance and include runs that never reach it.
+3. Report median and spread for throughput, memory, collisions, progress, comfort, invalid choices and termination reasons. Compare against a simple coasting policy. Preserve representative successes and failures as viewer recordings.
+4. Keep CPU as the default. Run optional framework device comparisons only on compatible hosts. Retain the scalar fallback and the JavaScript, WASM and production viewer replay checks.
+
+**Acceptance.** Publish reproducible commands and per-seed results. Change the defaults only if a repeatable speed gain preserves held-out safety, progress and comfort. Document inconclusive comparisons and retain the baseline when results vary across seeds.
+
+**Later scope.** Extend the validated road and horizon, then introduce scheduled traffic lane changes and additional route segments. Version any changed task or policy interface and require deterministic replay parity before expanding training.

@@ -76,3 +76,9 @@ The command above with 16,384 transitions per algorithm used training seed 23, f
 Both learned policies chose available actions throughout evaluation, yet both collided on every start. The expert reached the time cap on all six. No policy reached the destination during the short horizon. These results validate training and expose the need for better collision avoidance. They do not establish which algorithm performs better. Earlier exploratory runs used the same evaluation starts without logit masking, so fresh seeds and independent routes are needed for further comparisons.
 
 A second evaluation reloaded the same models with traffic seeds 200000 through 200005. Both policies again collided six times in six starts. The mean returns were -34.78 for PPO and -49.84 for SPO. The coasting reference had one collision and a mean return of 79.55.
+
+## Learner devices
+
+Both journey_gym.train and native.train accept `--device cpu` (default), `--threads N` for PyTorch and `--minibatch N` for gradient updates. The minibatch must divide 64 times the environment count. Full Journey keeps one thread and 64 samples by default. See [Freeway-v2](freeway.md) for SIMD options and throughput measurements.
+
+Experimental `--device cuda`, `--device xpu` and `--device directml` require compatible hardware, drivers and PyTorch packages. DirectML additionally imports torch-directml. Use a separate environment for each backend. Unavailable devices raise an error. Operator support and speed require verification on the target machine. These flags select the SB3 learner only. Simulation stays on CPU.

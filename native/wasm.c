@@ -17,3 +17,33 @@ __attribute__((export_name("step"))) double *step(int index) {
   pose[4] = drive.collision;
   return pose;
 }
+#include "traffic.h"
+static World freeway;
+static double frame[5 + CARS * 4];
+static int ready;
+
+__attribute__((export_name("freeway_reset"))) int reset_world(int seed) {
+  ready = 0;
+  for (int i = 0; i < SEEDS; i++)
+    if (traffic_seeds[i] == seed) {
+      freeway_reset(&freeway, i);
+      ready = 1;
+      break;
+    }
+  return ready;
+}
+__attribute__((export_name("freeway_step"))) double *step_world(int index) {
+  Drive *d = &freeway.ego;
+  if (!ready || index < 0 || index >= N_ACTIONS || d->collision ||
+      d->tick >= HORIZON)
+    return 0;
+  freeway_step(&freeway, index, scalar);
+  frame[0] = d->x;
+  frame[1] = d->y;
+  frame[2] = d->heading;
+  frame[3] = d->speed;
+  frame[4] = d->collision;
+  for (int i = 0; i < CARS; i++)
+    for (int j = 0; j < 4; j++) frame[5 + 4 * i + j] = freeway.poses[i][j];
+  return frame;
+}

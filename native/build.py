@@ -3,7 +3,6 @@
 import argparse
 import hashlib
 import os
-import shutil
 import subprocess
 import sys
 import urllib.request
@@ -75,6 +74,23 @@ def main():
     subprocess.run(
         [*cc, "-fPIC", "-shared", ROOT / "native/batch.c", "-lm", "-o", lib], cwd=OUT, check=True
     )
+    subprocess.run(
+        [
+            *cc,
+            "-fPIC",
+            "-shared",
+            "-DFREEWAY",
+            "-fopenmp-simd",
+            "-ffp-contract=off",
+            "-fno-trapping-math",
+            ROOT / "native/batch.c",
+            "-lm",
+            "-o",
+            lib.replace("journey", "freeway"),
+        ],
+        cwd=OUT,
+        check=True,
+    )
     if args.wasm:
         compiler = (
             [args.zig.resolve(), "cc", "-target", "wasm32-freestanding"]
@@ -94,32 +110,41 @@ def main():
         )
     if args.raylib:
         fetch(EVAL)
-        shutil.copyfile(ROOT / "native/journey.ini", OUT / "config/journey.ini")
         deps = (
             ["-lopengl32", "-lgdi32", "-lwinmm"]
             if windows
             else ["-lGL", "-lpthread", "-ldl", "-lrt", "-lX11"]
         )
-        exe = OUT / ("eval.exe" if windows else "eval")
-        subprocess.run(
-            [
-                *cc,
-                "-DPUFFERCPU_EVAL_MAIN",
-                '-DENV_HEADER="journey.h"',
-                '-DPUFFER_ENV_NAME="journey"',
-                "puffercpu.c",
-                args.raylib.resolve(),
-                *deps,
-                "-lm",
-                "-o",
-                exe,
-            ],
-            cwd=OUT,
-            check=True,
-        )
-        subprocess.run(
-            [exe, "journey", "--headless", "--eval_episodes=4"], cwd=OUT, check=True, timeout=30
-        )
+        for name, stem in (("journey", "eval"), ("freeway", "eval-freeway")):
+            config = (
+                (ROOT / "native/journey.ini")
+                .read_text()
+                .replace("env_name = journey", f"env_name = {name}")
+            )
+            (OUT / f"config/{name}.ini").write_text(config)
+            exe = OUT / (stem + (".exe" if windows else ""))
+            subprocess.run(
+                [
+                    *cc,
+                    "-fopenmp-simd",
+                    "-ffp-contract=off",
+                    "-fno-trapping-math",
+                    "-DPUFFERCPU_EVAL_MAIN",
+                    f'-DENV_HEADER="{name}.h"',
+                    f'-DPUFFER_ENV_NAME="{name}"',
+                    "puffercpu.c",
+                    args.raylib.resolve(),
+                    *deps,
+                    "-lm",
+                    "-o",
+                    exe,
+                ],
+                cwd=OUT,
+                check=True,
+            )
+            subprocess.run(
+                [exe, name, "--headless", "--eval_episodes=4"], cwd=OUT, check=True, timeout=30
+            )
 
 
 if __name__ == "__main__":

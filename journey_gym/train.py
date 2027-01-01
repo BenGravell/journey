@@ -10,6 +10,7 @@ import stable_baselines3 as sb3
 import torch
 from stable_baselines3.common.vec_env import VecMonitor
 
+from .device import configure, options
 from .env import COAST, JourneyEnv
 from .policy import JourneyPolicy
 from .spo import SPO
@@ -91,6 +92,7 @@ def main():
     parser.add_argument(
         "--evaluate-only", action="store_true", help="load existing models from --out"
     )
+    options(parser)
     args = parser.parse_args()
     if min(args.steps, args.envs, args.episodes, args.horizon, args.eval_horizon) < 1:
         parser.error("Counts must be positive")
@@ -98,6 +100,10 @@ def main():
         parser.error("Choose between one worker and one per environment")
     if not 0 < args.epsilon < 1:
         parser.error("epsilon must be in (0, 1)")
+    try:
+        device = configure(args, args.envs)
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.evaluate_only:
         if not args.out.is_dir():
             parser.error("Missing model directory")
@@ -106,7 +112,6 @@ def main():
     else:
         models = args.out
     args.out.mkdir(parents=True, exist_ok=False)
-    torch.set_num_threads(1)
     report = {
         "settings": {**vars(args), "out": str(args.out)},
         "sb3": sb3.__version__,
@@ -134,12 +139,12 @@ def main():
                         JourneyPolicy,
                         train,
                         n_steps=64,
-                        batch_size=64,
+                        batch_size=args.minibatch,
                         n_epochs=4,
                         clip_range=args.epsilon,
                         learning_rate=3e-4,
                         seed=args.seed,
-                        device="cpu",
+                        device=device,
                     )
                     start = perf_counter()
                     model.learn(total_timesteps=args.steps)
@@ -149,7 +154,7 @@ def main():
                     print(name, model.num_timesteps, "steps in", round(elapsed, 2), "s", flush=True)
                 finally:
                     train.close()
-            loaded = cls.load(path, device="cpu")
+            loaded = cls.load(path, device=device)
             report["evaluation"].extend(evaluate(env, name, loaded, args))
     (args.out / "metrics.json").write_text(
         json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8"

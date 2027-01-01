@@ -49,3 +49,44 @@ test('the C kernel compiled to WebAssembly follows the policy and collision runs
     });
   }
 });
+
+test('held-out Freeway-v2 policy replays in the viewer and matches WASM traffic', async ({
+  page,
+}) => {
+  const file = new URL('../tests/freeway-policy.json', import.meta.url);
+  const log = JSON.parse(readFileSync(file, 'utf8'));
+  expect(log.actions).toHaveLength(36);
+  expect(replay(log).reason).toBe('collision');
+  await page.goto('./');
+  await page.locator('input[type=file]').setInputFiles(fileURLToPath(file));
+  await expect(page.getByLabel('Replay status')).toContainText('collision');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  if (!existsSync(wasm)) return;
+  const ids = [0, -2].flatMap((l) => [-1, 0, 1, 2, 3].map((a) => 'a:' + l + ':' + a));
+  const frames = await page.evaluate(
+    async ({ bytes, seed, indices }) => {
+      const { instance } = await WebAssembly.instantiate(new Uint8Array(bytes), {
+        env: Object.assign(Object.create(Math), { fmax: Math.max }),
+      });
+      const { freeway_reset, freeway_step, memory } = instance.exports;
+      if (!freeway_reset(seed)) throw Error('Missing scenario');
+      return indices.map((i) => {
+        const ptr = freeway_step(i);
+        if (!ptr) throw Error('Unexpected episode end');
+        return [...new Float64Array(memory.buffer, ptr, 37)];
+      });
+    },
+    {
+      bytes: Array.from(readFileSync(wasm)),
+      seed: log.config.seed,
+      indices: log.actions.map((id) => ids.indexOf(id)),
+    },
+  );
+  const sim = createSimulation(log.config);
+  const pose = ({ x, y, heading, speed }) => [x, y, heading, speed];
+  log.actions.forEach((action, i) => {
+    const { ego, actors, reason } = sim.step(action).observation;
+    const expected = [...pose(ego), Number(reason === 'collision'), ...actors.flatMap(pose)];
+    expect(Math.max(...expected.map((x, j) => Math.abs(x - frames[i][j])))).toBeLessThan(1e-6);
+  });
+});

@@ -8,12 +8,14 @@ from pathlib import Path
 from time import perf_counter
 
 import numpy as np
-import torch
+from journey_gym.device import configure, options
 from journey_gym.env import ACTIONS, JourneyEnv
 from journey_gym.spo import SPO
 from stable_baselines3 import PPO
 
 from .batch import CONFIG, IDS, Native, Reference
+from .freeway import MODES, Freeway
+from .profile import evaluate, profile
 
 
 def peak_mib():
@@ -73,27 +75,63 @@ def record(model):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--backend", choices=["native", "js"], default="native")
+    parser.add_argument("--backend", choices=["native", "js", "freeway"], default="native")
     parser.add_argument("--algo", choices=["ppo", "spo"], default="ppo")
     parser.add_argument("--worlds", type=int, default=16)
     parser.add_argument("--steps", type=int, default=8192)
     parser.add_argument("--out", type=Path, required=True)
+    options(parser, batch=None)
+    parser.set_defaults(threads=None)
+    parser.add_argument("--simd", choices=MODES, default="auto", help="Freeway traffic kernel")
     args = parser.parse_args()
+    if args.backend != "freeway" and args.simd != "auto":
+        parser.error("--simd applies to --backend freeway")
     if args.steps < 1 or args.worlds < 1:
         parser.error("Counts must be positive")
-    args.out.mkdir(parents=True, exist_ok=False)
-    torch.set_num_threads(1)
-    native = args.backend == "native"
-    env = (Native if native else Reference)(args.worlds)
-    try:
-        model = (PPO if args.algo == "ppo" else SPO)(
-            "MlpPolicy", env, seed=23, n_steps=64, batch_size=64, n_epochs=4, device="cpu"
+    if args.threads is None:
+        args.threads = 4 if args.backend == "freeway" else 1
+    if args.minibatch is None:
+        # A power of two that divides the rollout, even for odd batch widths.
+        args.minibatch = (
+            min(1024, 64 * (args.worlds & -args.worlds)) if args.backend == "freeway" else 64
         )
+    try:
+        device = configure(args, args.worlds)
+        env = (
+            Freeway(args.worlds, simd=args.simd)
+            if args.backend == "freeway"
+            else (Native if args.backend == "native" else Reference)(args.worlds)
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
+    try:
+        args.out.mkdir(parents=True, exist_ok=False)
+        model = (PPO if args.algo == "ppo" else SPO)(
+            "MlpPolicy",
+            env,
+            seed=23,
+            n_steps=64,
+            batch_size=args.minibatch,
+            n_epochs=4,
+            device=device,
+        )
+        if args.backend == "freeway":
+            result = profile(model, env, args, peak_mib)
+            model.save(args.out / "model.zip")
+            result["evaluation"] = evaluate(
+                type(model).load(args.out / "model.zip", device=device), args.out, args.simd
+            )
+            print(json.dumps(result, indent=2))
+            (args.out / "metrics.json").write_text(json.dumps(result, indent=2) + "\n")
+            return
         start = perf_counter()
         model.learn(args.steps)
         duration = perf_counter() - start
         result = dict(
             backend=args.backend,
+            threads=args.threads,
+            minibatch=args.minibatch,
+            device=str(device),
             algorithm=args.algo,
             worlds=args.worlds,
             steps=model.num_timesteps,
@@ -101,11 +139,11 @@ def main():
             training_sps=model.num_timesteps / duration,
             python_peak_mib=peak_mib(),
         )
-        if not native:
+        if args.backend == "js":
             env.bridge.batch([], profile=True)
             result["node_peak_mib"] = env.bridge.last_profile["peakKiB"] / 1024
         model.save(args.out / "model.zip")
-        if native:
+        if args.backend == "native":
             log = record(model)
             (args.out / "episode.json").write_text(json.dumps(log))
             result["outcome"] = log["checkpoints"][-1]["reason"]
