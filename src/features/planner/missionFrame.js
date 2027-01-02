@@ -37,7 +37,8 @@ export function missionFrame({
     // Keep the fixed stride for playback, holding the first finish crossing
     // for the rest of the rollout instead of drawing beyond the destination.
     let finish;
-    for (const [index, [s]] of points.entries()) {
+    for (let index = 0; index < points.length; index++) {
+      const s = points[index][0];
       if (!finish && s >= road.length) {
         const prevS = points[index - 1]?.[0] ?? s;
         const t = s > prevS ? (road.length - prevS) / (s - prevS) : 0;
@@ -45,9 +46,9 @@ export function missionFrame({
         const [u, v] = worldPoints[index];
         finish = [x + t * (u - x), y + t * (v - y)];
       }
-      const [x, y] = finish ?? worldPoints[index];
-      coordinates[offset++] = x;
-      coordinates[offset++] = y;
+      const point = finish ?? worldPoints[index];
+      coordinates[offset++] = point[0];
+      coordinates[offset++] = point[1];
     }
     return { score, safetyFeasible, costTerms, offset: i * stride };
   });

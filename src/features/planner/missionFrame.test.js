@@ -152,3 +152,20 @@ test('all trajectories end at the finish, including a shortened buffered drive',
   assert.equal(stopped.car.lateral, 0.2);
   assert.equal(stopped.plan, undefined);
 });
+
+test('full viewer scoring matches every lazy score, trajectory and selected motion', () => {
+  for (const leg of [0, 2, 11]) {
+    const initial = startMission(leg);
+    const viewer = stepMission(initial, { fullPlan: true });
+    const original = stepMission(startMission(leg));
+    const actual = missionFrame(viewer);
+    const expected = missionFrame(original);
+    assert.ok(actual.plan.paths.length > 100);
+    assert.equal(viewer.plan.best.id, original.plan.best.id);
+    assert.deepEqual(actual, expected);
+    assert.equal(
+      actual.plan.paths.indexOf(actual.plan.best),
+      expected.plan.paths.indexOf(expected.plan.best),
+    );
+  }
+});

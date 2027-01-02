@@ -1,4 +1,4 @@
-import { projectRoute } from './worldPose.js';
+import { projectRoute, norm2 } from './worldPose.js';
 import { referenceLine, projectStart, frameMotion, frenetEndpoint } from './frenetReference.js';
 import { axis, duration } from './quinticAxis.js';
 import { intervalAction, vehicleLimits as limits } from './roadGeometry.js';
@@ -203,10 +203,10 @@ function checkReturn(road, line, geometry, { q, d, slope, second, speed, x, y })
       const motion = frameMotion(f, offset.p, 1, across);
       const turn =
         (along * (offset.a / scale ** 2 + motion.across) - across * motion.along) /
-        Math.hypot(along, across) ** 3;
+        norm2(along, across) ** 3;
       const px = f.x - offset.p * f.sin;
       const py = f.y + offset.p * f.cos;
-      const step = Math.hypot(px - previousX, py - previousY);
+      const step = norm2(px - previousX, py - previousY);
       travel += step;
       // Accelerate from rest or brake toward a moderate merge speed.
       const speedSquared =
@@ -216,13 +216,13 @@ function checkReturn(road, line, geometry, { q, d, slope, second, speed, x, y })
       const nextSpeed = Math.sqrt(speedSquared);
       elapsed += (2 * step) / (previousSpeed + nextSpeed);
       previousSpeed = nextSpeed;
-      const direction = Math.atan2(f.sin, f.cos) + Math.atan2(across, along);
+
       if (
         elapsed > duration ||
         !(along > 0.1) ||
         Math.abs(turn) > limits.curvature ||
         Math.abs(turn) * speedSquared > limits.lateral ||
-        !geometry.onRoad(px, py, direction, s)
+        !geometry.onRoad(px, py, Math.atan2(f.sin, f.cos) + Math.atan2(across, along), s)
       ) {
         feasible = false;
         break;
@@ -354,11 +354,15 @@ function generateProposals(
   }
 
   function rollout(curve, lane, skew, constantAcceleration, terminal, end) {
-    const worldPoints = [[ego.x, ego.y]];
-    const points = mapped ? [[station, ego.lateral ?? d0]] : worldPoints;
-    const speeds = [ego.speed];
-    const headings = [0];
-    const actions = [];
+    const worldPoints = new Array(frames);
+    worldPoints[0] = [ego.x, ego.y];
+    const points = mapped ? new Array(frames) : worldPoints;
+    if (mapped) points[0] = [station, ego.lateral ?? d0];
+    const speeds = new Array(frames),
+      headings = new Array(frames),
+      actions = new Array(frames - 1);
+    speeds[0] = ego.speed;
+    headings[0] = 0;
     let heading = ego.heading;
     let quintic;
     for (let i = 1; i < frames; i++) {
@@ -369,7 +373,7 @@ function generateProposals(
       if (!(scale > 0.1) || (checkFeasibility && s.v < -1e-6)) return;
       const vx = scale * s.v * frame.cos - d.v * frame.sin;
       const vy = scale * s.v * frame.sin + d.v * frame.cos;
-      const speed = Math.hypot(vx, vy);
+      const speed = norm2(vx, vy);
       if (constantAcceleration !== null && i === frames - 1) {
         terminal = { distance, lateral: d.p, speed };
         lane = lanes.reduce((nearest, candidate) =>
@@ -392,9 +396,9 @@ function generateProposals(
         return;
       const px = frame.x - d.p * frame.sin;
       const py = frame.y + d.p * frame.cos;
-      worldPoints.push([px, py]);
+      worldPoints[i] = [px, py];
       const previous = points[i - 1][0];
-      if (mapped) points.push(sample.point ?? projectRoute(road, px, py, s.p));
+      if (mapped) points[i] = sample.point ?? projectRoute(road, px, py, s.p);
       if (checkFeasibility && points[i][0] < previous - 1e-6) return;
       if (i === 1) {
         const drift = frameMotion(frame, d.p, s.v, d.v);
@@ -405,9 +409,9 @@ function generateProposals(
           y: along * frame.sin + across * frame.cos,
         };
       }
-      speeds.push(speed);
-      actions.push(action);
-      headings.push(angle(next - ego.heading));
+      speeds[i] = speed;
+      actions[i - 1] = action;
+      headings[i] = angle(next - ego.heading);
       heading = next;
     }
     return {

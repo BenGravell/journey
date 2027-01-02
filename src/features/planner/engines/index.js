@@ -1,7 +1,7 @@
 import { clipMap, createScene } from './scene.js';
 
 // The foreground canvas handles gestures and the live simulation overlays.
-export function createMap(surface, repaint) {
+export function createMap(surface, onReady, onError) {
   const host = document.createElement('section');
   host.setAttribute('aria-hidden', 'true');
   Object.assign(host.style, { position: 'absolute', inset: '0', pointerEvents: 'none' });
@@ -17,19 +17,22 @@ export function createMap(surface, repaint) {
       if (disposed) return engine.dispose();
       renderer = engine;
       surface.dataset.renderer = 'pixi';
-      repaint();
+      onReady();
     })
     .catch((error) => {
+      if (disposed) return;
       console.error('Map renderer failed to initialize', error);
       host.remove();
+      onError(
+        new Error('Couldn’t load the map. Check that WebGL is available and reload the page.'),
+      );
     });
 
   return {
-    draw(camera, road, visibility, detail, colors) {
+    draw(camera, road, visibility, detail, colors, plan) {
       parent.style.backgroundColor = colors.panel;
-      if (!renderer) return;
       clipMap(host, camera);
-      renderer.draw(scene(camera, road, visibility, detail, colors));
+      renderer.draw(scene(camera, road, visibility, detail, colors), plan, visibility, detail);
     },
     dispose() {
       disposed = true;

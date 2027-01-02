@@ -1,6 +1,6 @@
 // A cubic B-spline through filtered lane samples. The parameter q is the
 // original map station (synthetic roads use x), so its scale can vary.
-import { worldPose } from './worldPose.js';
+import { worldPose, norm2 } from './worldPose.js';
 
 const references = new WeakMap();
 
@@ -114,7 +114,7 @@ export function referenceLine(road, geometry) {
       d = point(i + 2);
     const x = spline(a.x, b.x, c.x, d.x, t);
     const y = spline(a.y, b.y, c.y, d.y, t);
-    const length = Math.hypot(x.v, y.v);
+    const length = norm2(x.v, y.v);
     const cos = x.v / length,
       sin = y.v / length;
     const turn = (cos * y.a - sin * x.a) / length;

@@ -599,6 +599,7 @@ function proposalContext(ego, road, requested) {
   const lanes = road?.samples
     ? Array.from({ length: sampleAt(road, start).lanes }, (_, i) => 0 - 2 * i)
     : [-1, 1];
+  const projected = [0, 0];
   const geometry = {
     roadCenter,
     roadHeading,
@@ -606,10 +607,15 @@ function proposalContext(ego, road, requested) {
     outerClearance,
     speedLimit: limitAt(start),
     onRoad(x, y, heading, station) {
-      if (road?.onWorldPavement?.(x, y, heading, station) === false) return false;
+      const cos = Math.cos(heading),
+        sin = Math.sin(heading);
+      if (road?.onWorldPavement?.(x, y, heading, station, cos, sin) === false) return false;
       if (unrestricted) return true;
-      const body = carBodyCenter(x, y, heading);
-      const [s, d] = road?.samples ? projectRoute(road, ...body, station + carCenterOffset) : body;
+      const cx = x + carCenterOffset * cos,
+        cy = y + carCenterOffset * sin;
+      const [s, d] = road?.samples
+        ? projectRoute(road, cx, cy, station + carCenterOffset, projected)
+        : [cx, cy];
       const sample = road?.samples && sampleAt(road, s);
       return boundaryOffset(sample, d - roadCenter(s, road)) <= outerClearance + boundaryTolerance;
     },
@@ -638,7 +644,7 @@ export function motionChoices({ ego, road }, requested) {
   return proposals;
 }
 
-export function planHighway(input, traffic, road, pedestrians = [], time = 0) {
+export function planHighway(input, traffic, road, pedestrians = [], time = 0, fullPlan = false) {
   const { ego, start, unrestricted, limitAt, geometry, proposals } = proposalContext(input, road);
   const actors = traffic.map((car) => trafficPose(car, road));
   const predictions =
@@ -687,6 +693,8 @@ export function planHighway(input, traffic, road, pedestrians = [], time = 0) {
     if (shared) returns.set(path.terminal, feasible);
     return feasible;
   }
+  const closest = new Float64Array(traffic.length);
+  const projectedBody = [0, 0];
   function scorePath(path, progress, cutoff) {
     const { points } = path;
     const speeds = path.rollout.speeds;
@@ -702,10 +710,10 @@ export function planHighway(input, traffic, road, pedestrians = [], time = 0) {
     let roadInfeasible = false;
     let trafficInfeasible = false;
     let nextStepOnRoad = true;
-    const projectedBody = [0, 0];
-    const closest = new Float64Array(traffic.length);
+    closest.fill(0);
     for (let i = 0; i < points.length; i++) {
-      const [rearX, rearY] = path.worldPoints[i];
+      const rearX = path.worldPoints[i][0],
+        rearY = path.worldPoints[i][1];
       const heading = ego.heading + path.rollout.headings[i];
       const body = footprint(rearX, rearY, heading);
       const { x: bodyX, y: bodyY } = body;
@@ -724,7 +732,7 @@ export function planHighway(input, traffic, road, pedestrians = [], time = 0) {
       if (
         !roadInfeasible &&
         road?.onWorldPavement &&
-        !road.onWorldPavement(rearX, rearY, heading, points[i][0])
+        !road.onWorldPavement(rearX, rearY, heading, points[i][0], body.cos, body.sin)
       ) {
         roadInfeasible = true;
         roadPenalty += 25000;
@@ -828,8 +836,10 @@ export function planHighway(input, traffic, road, pedestrians = [], time = 0) {
   }
   // All penalties are nonnegative, so a shorter proposal cannot beat a
   // feasible winner with a higher score. Keep generation order for ties.
-  const ranked = proposals.map(({ progress }, index) => ({ index, progress }));
-  ranked.sort((a, b) => b.progress - a.progress);
+  // Playback needs every score. Visit in proposal order once, without the
+  // winner-only cutoffs that would require scoring rejected paths again.
+  const ranked = fullPlan ? null : proposals.map(({ progress }, index) => ({ index, progress }));
+  ranked?.sort((a, b) => b.progress - a.progress);
   const paths = new Array(proposals.length);
   function evaluate(index, cutoff) {
     if (paths[index] === undefined) paths[index] = proposals[index].path() ?? null;
@@ -840,9 +850,10 @@ export function planHighway(input, traffic, road, pedestrians = [], time = 0) {
   }
   let best;
   let bestIndex;
-  for (const { index, progress } of ranked) {
-    if (best && progress < best.score) break;
-    const path = evaluate(index, best?.score ?? -Infinity);
+  for (let i = 0; i < proposals.length; i++) {
+    const index = fullPlan ? i : ranked[i].index;
+    if (!fullPlan && best && proposals[index].progress < best.score) break;
+    const path = evaluate(index, fullPlan ? undefined : (best?.score ?? -Infinity));
     if (
       path?.safetyFeasible &&
       (!best || path.score > best.score || (path.score === best.score && index < bestIndex))
@@ -854,7 +865,9 @@ export function planHighway(input, traffic, road, pedestrians = [], time = 0) {
   let allPaths;
   function completeScores() {
     if (allPaths) return allPaths;
-    for (let i = 0; i < proposals.length; i++) evaluate(i);
+    if (!fullPlan) {
+      for (let i = 0; i < proposals.length; i++) evaluate(i);
+    }
     allPaths = paths.filter(Boolean);
     return allPaths;
   }
@@ -926,9 +939,9 @@ export function randomHighway(random = Math.random) {
   };
 }
 
-export function stepHighway(state) {
+export function stepHighway(state, fullPlan = false) {
   const { ego, traffic, road, pedestrians, time } = state;
-  const plan = planHighway(ego, traffic, road, pedestrians, time);
+  const plan = planHighway(ego, traffic, road, pedestrians, time, fullPlan);
   return { ...advanceHighway(state, plan.best), plan };
 }
 

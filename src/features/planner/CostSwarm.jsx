@@ -35,25 +35,24 @@ const columns = plannerCostTerms.map(({ term, limit, Icon }, index) => {
   return { term, Icon, position, center: (index + 0.5) * slotWidth };
 });
 
-function drawColumn(ctx, paths, costColors, ink, { term, position, center }) {
-  const bins = new Map();
+// Bins only assign horizontal lanes. Keep every candidate at its exact cost.
+function drawCandidates(ctx, paths, costColors, ink, palette) {
+  const lanes = columns.map(() => new Uint32Array(Math.ceil(plotHeight / 5) + 1));
   for (const path of paths) {
-    const value = contribution(path, term);
-    const y = position(value);
-    const bin = Math.round(y / 5);
-    if (!bins.has(bin)) bins.set(bin, []);
-    bins.get(bin).push({ path, y });
-  }
-
-  for (const points of bins.values()) {
-    const count = Math.min(points.length, swarmLanes.length);
-    for (let i = 0; i < count; i++) {
-      const start = Math.floor((i * points.length) / count);
-      const end = Math.floor(((i + 1) * points.length) / count);
-      const middle = points[Math.floor((start + end) / 2)];
-      ctx.fillStyle = `color-mix(in srgb, ${costColors.get(middle.path)} 84%, ${ink})`;
+    const color = costColors.get(path);
+    if (!palette.has(color)) {
+      ctx.fillStyle = `color-mix(in srgb, ${color} 84%, ${ink})`;
+      palette.set(color, ctx.fillStyle);
+    } else {
+      ctx.fillStyle = palette.get(color);
+    }
+    for (let i = 0; i < columns.length; i++) {
+      const { term, position, center } = columns[i];
+      const y = position(contribution(path, term));
+      const lane = lanes[i][Math.round(y / 5)]++;
+      const x = center + swarmLanes[lane % swarmLanes.length];
       ctx.beginPath();
-      ctx.arc(center + swarmLanes[i], middle.y, dotRadius, 0, 2 * Math.PI);
+      ctx.arc(x, y, dotRadius, 0, 2 * Math.PI);
       ctx.fill();
     }
   }
@@ -63,6 +62,7 @@ function drawColumn(ctx, paths, costColors, ink, { term, position, center }) {
 function CandidateDots({ paths, costColors }) {
   const ref = useRef(null);
   const ink = useRef(null);
+  const palette = useRef(new Map());
   const height = plotHeight + 2 * plotTop;
   const scale = Math.max(2, Math.ceil(window.devicePixelRatio));
   useLayoutEffect(() => {
@@ -71,7 +71,7 @@ function CandidateDots({ paths, costColors }) {
     const ctx = canvas.getContext('2d');
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.clearRect(0, 0, chartWidth, height);
-    for (const column of columns) drawColumn(ctx, paths, costColors, ink.current, column);
+    drawCandidates(ctx, paths, costColors, ink.current, palette.current);
   }, [paths, costColors, height, scale]);
   return (
     <foreignObject width={chartWidth} height={height} pointerEvents="none" aria-hidden="true">

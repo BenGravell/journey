@@ -13,24 +13,25 @@ function initialFrame(leg = 0, mission = 'stockholm', trip) {
   return { ...missionFrame(state), seed: state.seed, road: state.road, leg, accelerationTrail: [] };
 }
 
-// Build geometry once per plan, then reuse it for every display refresh.
+// Keep transferred coordinates packed for the trajectory mesh.
 function preparePlan(plan) {
   const { coordinates, stride } = plan;
-  for (const path of plan.paths) {
-    const shape = new Path2D();
-    for (let i = path.offset; i < path.offset + stride; i += 2)
-      shape.lineTo(coordinates[i], coordinates[i + 1]);
-    path.shape = shape;
-  }
   plan.future = [];
   for (let i = plan.best.offset + 2; i < plan.best.offset + stride; i += 2)
     plan.future.push([coordinates[i], coordinates[i + 1]]);
-  delete plan.coordinates;
   plan.paths.sort((a, b) => a.score - b.score);
   plan.colors = candidateCostColors(plan.paths);
 }
 
 export const accelerationTrailSamples = 25;
+
+// The route worker parses its own copy of the atlas. Let the first mission
+// frame load first, unless a route edit needs it sooner.
+function routeWorker(router) {
+  return (router.current ??= new Worker(new URL('./route.worker.js', import.meta.url), {
+    type: 'module',
+  }));
+}
 
 export default function useMissionPlayback(running, draw, playbackLog) {
   const [initial, setInitial] = useState(() => {
@@ -45,6 +46,7 @@ export default function useMissionPlayback(running, draw, playbackLog) {
   });
   const [state, setState] = useState(initial);
   const [emergencyMode, setEmergencyMode] = useState(playbackLog?.first.ego.emergencyMode ?? false);
+  const [mapReady, setMapReady] = useState(false);
   const [failed, setFailed] = useState(false);
   const canvas = useRef(null);
   const paint = useRef(null);
@@ -53,13 +55,14 @@ export default function useMissionPlayback(running, draw, playbackLog) {
   const router = useRef(null);
   const requestId = useRef(0);
   useLayoutEffect(() => {
-    const worker = new Worker(new URL('./route.worker.js', import.meta.url), { type: 'module' });
-    router.current = worker;
-    return () => worker.terminate();
+    return () => {
+      router.current?.terminate();
+      router.current = null;
+    };
   }, []);
   const route = useCallback((selected, teleport, notify) => {
     const clock = playback.current;
-    const worker = router.current;
+    const worker = routeWorker(router);
     const id = ++requestId.current;
     if (selected.blocked) {
       notify(false);
@@ -188,7 +191,6 @@ export default function useMissionPlayback(running, draw, playbackLog) {
 
   useLayoutEffect(() => {
     const surface = canvas.current;
-    const map = createMap(surface, () => paint.current?.());
     const resize = () => {
       const width = surface.clientWidth,
         height = surface.clientHeight;
@@ -211,8 +213,18 @@ export default function useMissionPlayback(running, draw, playbackLog) {
       paint.current?.();
     };
     const observer = new ResizeObserver(resize);
-    observer.observe(surface);
+    // Prepare the first worker frames concurrently, but wait for WebGL before
+    // drawing either layer or starting the playback clock.
+    const map = createMap(
+      surface,
+      () => {
+        observer.observe(surface);
+        setMapReady(true);
+      },
+      setFailed,
+    );
     return () => {
+      paint.current = null;
       observer.disconnect();
       map.dispose();
     };
@@ -241,6 +253,7 @@ export default function useMissionPlayback(running, draw, playbackLog) {
         setFailed(data.replayError);
         return;
       }
+      if (!playbackLog && !router.current) routeWorker(router);
       if (clock.pendingFinish) {
         data = shortenFrame(data, clock.next ?? clock.current, clock.pendingFinish);
         clock.pendingFinish = null;
@@ -282,7 +295,7 @@ export default function useMissionPlayback(running, draw, playbackLog) {
   const replayEnded = !!playbackLog && state.tick === playbackLog.recording.actions.length;
   useLayoutEffect(() => {
     if (replayEnded) playbackLog.onEnd();
-    if (!running || failed || replayEnded) return;
+    if (!mapReady || !running || failed || replayEnded) return;
     const clock = playback.current;
     let request, last;
     function tick(now) {
@@ -316,7 +329,7 @@ export default function useMissionPlayback(running, draw, playbackLog) {
     }
     request = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(request);
-  }, [running, initial, failed, playbackLog, replayEnded]);
+  }, [mapReady, running, initial, failed, playbackLog, replayEnded]);
 
   function jump(leg, mission = state.road.mission) {
     cancelRoute();

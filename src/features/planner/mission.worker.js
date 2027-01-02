@@ -31,8 +31,7 @@ self.onmessage = ({ data }) => {
     if (!data.mission) return;
   }
   const start = performance.now();
-  state = stepMission(state);
-  // The frame requests the remaining candidate scores and rollouts.
+  state = stepMission(state, { fullPlan: true });
   const frame = missionFrame(state);
   const stepMs = performance.now() - start;
   self.postMessage({ ...frame, stepMs }, frame.plan ? [frame.plan.coordinates.buffer] : []);

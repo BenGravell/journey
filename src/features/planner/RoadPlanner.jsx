@@ -226,7 +226,7 @@ function drawPlanner(
   const { ego, road, actors, car, plan } = state;
   const { scale, radius, x, y, anchor, angle } = camera;
   const detail = blend(scale, 0.65, 1.15) * (camera.manual ? 1 : blend(intro, 0.78, 0.88));
-  map.draw(camera, road, visibility, detail, colors);
+  map.draw(camera, road, visibility, detail, colors, plan);
   ctx.clearRect(0, 0, width, height);
   ctx.save();
   ctx.translate(width / 2, anchor);
@@ -274,18 +274,6 @@ function drawPlanner(
         actor.radius ? 0.32 : 0.16,
       );
     }
-  }
-  if (visibility.candidates || visibility.infeasible) {
-    ctx.save();
-    ctx.lineWidth = 0.1;
-    ctx.lineJoin = ctx.lineCap = 'round';
-    ctx.globalAlpha *= 0.45;
-    for (const path of plan?.paths ?? []) {
-      if (!(path.safetyFeasible ? visibility.candidates : visibility.infeasible)) continue;
-      ctx.strokeStyle = plan.colors.get(path);
-      ctx.stroke(path.shape);
-    }
-    ctx.restore();
   }
   if (visibility.selected) {
     const path = predictionRibbon(selectedTrajectory(state), car.heading);
@@ -392,6 +380,7 @@ export default function HighwayPlanner({ running, guideTitle, onCloseGuide, play
       ),
     playbackLog,
   );
+  if (failed instanceof Error) return <p role="alert">{failed.message}</p>;
   if (failed && playbackLog) return <p role="alert">Replay stopped. {String(failed)}</p>;
   if (failed) return <p role="alert">Couldn’t run the planner. Please reload the page.</p>;
   const { ego, plan, road } = state;

@@ -7,6 +7,7 @@ import {
   Texture,
   WebGLRenderer,
 } from 'pixi.js';
+import { createTrajectoryLayer } from './trajectoryLayer.js';
 import { streetWidth } from '../cityMap.js';
 import { cityRoadBorder, traceSurface } from '../streetProfiles.js';
 import { createScenery } from '../stockholmScenery.js';
@@ -107,6 +108,7 @@ export async function createRenderer(host) {
   const scenery = createScenery(world, render);
   const roads = world.addChild(new Container());
   const hatching = world.addChild(new Container());
+  const trajectories = createTrajectoryLayer(world);
   let destinations;
   const sprites = new Map();
   let streets;
@@ -120,7 +122,7 @@ export async function createRenderer(host) {
   }
 
   return {
-    draw(frame) {
+    draw(frame, plan, visibility, detail) {
       const { width, height, center, angle, scale, colors } = frame;
       if (renderer.screen.width !== width || renderer.screen.height !== height) {
         renderer.resize(width, height);
@@ -199,6 +201,7 @@ export async function createRenderer(host) {
         destinations ??= createDestinationHatching(hatching);
         destinations.draw(frame);
       }
+      trajectories.draw(plan, visibility, detail);
       render();
     },
     dispose() {
@@ -206,6 +209,7 @@ export async function createRenderer(host) {
       scenery.dispose();
       for (const sprite of sprites.values()) sprite.destroy({ texture: true, textureSource: true });
       destinations?.dispose();
+      trajectories.dispose();
       world.destroy({ children: true });
       renderer.destroy();
     },

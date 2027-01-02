@@ -62,16 +62,30 @@ export function pavementIndex(streets, { useSurface = true } = {}) {
       }
     }
   }
+  // Adjacent corners and nearby trajectory samples usually share a tile.
+  // Test the last supporting stroke first within the tile.
+  let previous, segments, last;
+  function covers(segment, x, y) {
+    const { dx, dy, r, dr, den } = segment;
+    const a = x - segment.x;
+    const b = y - segment.y;
+    const t = Math.max(0, Math.min(1, (a * dx + b * dy + r * dr) / den));
+    return (a - t * dx) ** 2 + (b - t * dy) ** 2 <= (r + t * dr) ** 2;
+  }
   function paved(x, y) {
-    const segments = tiles.get(key(tile(x), tile(y)));
+    const id = key(tile(x), tile(y));
+    if (previous !== id) {
+      previous = id;
+      last = undefined;
+      segments = tiles.get(id);
+    }
     if (!segments) return false;
+    if (last && covers(last, x, y)) return true;
     for (const segment of segments) {
-      const { dx, dy, r, dr, den } = segment;
-      const a = x - segment.x;
-      const b = y - segment.y;
-      // Minimize squared distance minus squared interpolated radius.
-      const t = Math.max(0, Math.min(1, (a * dx + b * dy + r * dr) / den));
-      if ((a - t * dx) ** 2 + (b - t * dy) ** 2 <= (r + t * dr) ** 2) return true;
+      if (segment !== last && covers(segment, x, y)) {
+        last = segment;
+        return true;
+      }
     }
     return false;
   }
@@ -83,7 +97,14 @@ function pavementCheck(road) {
   let junction;
   let motorway;
   const paved = (x, y) => cityPavement(x, y) || junction(x, y);
-  road.onWorldPavement = (x, y, heading, station) => {
+  road.onWorldPavement = (
+    x,
+    y,
+    heading,
+    station,
+    cos = Math.cos(heading),
+    sin = Math.sin(heading),
+  ) => {
     // At the exit, nearby streets on other levels can overlap the ramp.
     const onRamp =
       road.mission === 'stockholm' && station >= road.exit - 60 && station < road.exit + 100;
@@ -96,8 +117,6 @@ function pavementCheck(road) {
     const contains = onRamp ? motorway : paved;
     cityPavement ??= pavementIndex([...city.streets, ...cityCorners]);
     junction ??= pavementIndex(road.cutouts ?? []);
-    const cos = Math.cos(heading);
-    const sin = Math.sin(heading);
     const sideX = (carWidth / 2) * sin;
     const sideY = (carWidth / 2) * cos;
     const frontX = x + (carLength - rearOverhang) * cos;
@@ -620,8 +639,8 @@ export function startMission(leg = 0, mission = 'stockholm', trip, seed) {
   };
 }
 
-export function stepMission(state) {
-  return advanceMission(prepareMission(state));
+export function stepMission(state, { fullPlan = false } = {}) {
+  return advanceMission(prepareMission(state), undefined, fullPlan);
 }
 
 // Spawn once before observing or choosing a motion. Keep the current tick's
@@ -653,7 +672,7 @@ export function prepareMission(state) {
   };
 }
 
-export function advanceMission(state, selected) {
+export function advanceMission(state, selected, fullPlan = false) {
   const { road, time, ego, seed, traffic, pedestrians } = state;
   const x = ego.station;
   const dt = 1 / sampleRate;
@@ -668,7 +687,7 @@ export function advanceMission(state, selected) {
       }
     : selected
       ? advanceHighway(state, selected)
-      : stepHighway(state);
+      : stepHighway(state, fullPlan);
   if (!state.complete && next.ego.station >= road.length) {
     next.ego = stopAtDestination(ego, next.ego, road.length);
     next.distance = road.length;
