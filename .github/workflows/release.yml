@@ -28,6 +28,8 @@ jobs:
       - run: npm run test:traces
       - run: npm run build
       - run: npx playwright install --with-deps chromium
+      - name: Install WebAssembly linker
+        run: sudo apt-get update && sudo apt-get install -y lld
       - name: Compile the Legendre CPU simulator and WebAssembly replay
         run: python -m native.build --wasm
       - name: Train, reload and replay a continuous RLtools actor
