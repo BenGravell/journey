@@ -14,9 +14,11 @@ def options(parser, *, batch=64):
     )
 
 
-def configure(args, worlds):
-    if args.threads < 1 or args.minibatch < 2 or worlds * 64 % args.minibatch:
-        raise ValueError("Positive threads and a minibatch >=2 dividing 64 * worlds are required")
+def configure(args, worlds, rollout_steps=64):
+    if args.threads < 1 or args.minibatch < 2 or worlds * rollout_steps % args.minibatch:
+        raise ValueError(
+            "Use positive threads and a minibatch >= 2 dividing worlds * rollout steps"
+        )
     torch.set_num_threads(args.threads)
     if args.device == "cpu":
         return torch.device("cpu")

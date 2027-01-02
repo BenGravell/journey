@@ -25,7 +25,7 @@ NVDB Bredd is a roadway width, sometimes a minimum or a design value. It can inc
 Run these commands from the Journey root. Install optional tools with `python -m pip install -e ".[atlas]"`, `npm ci` and `npx playwright install chromium`. Keep raw sources and private credentials under the ignored `.tools/` directory. Run `python -m unittest discover -s atlas-tests -p "test_stockholm*.py"` to check geometry and width matching offline.
 
 Use the [Stockholm OSM extract](https://download.bbbike.org/osm/bbbike/Stockholm/) and preserve its date and digest when rebuilding. A newer extract can change the road graph and the replay version. The shipped atlas needs no rebuild.
-The committed roads.json contains OSM widths. If regenerating that file, first run the existing city builder with the original Stockholm extract.
+The committed `src/features/planner/atlas/city/roads.json` contains OSM widths. The NVDB overlay lives alongside it in `nvdb.json`. If regenerating that file, first run the existing city builder with the original Stockholm extract.
 
 ```sh
 python -m scripts.stockholm_city .tools/city.osm.pbf --roads-only
@@ -65,4 +65,4 @@ python -m scripts.stockholm_city .tools/city.osm.pbf --scenery-only
 python -m scripts.stockholm_scenery
 ```
 
-Review changed assets, verify the atlas and dictionary digests in `src/replayVersion.json`, then run the test suite before releasing a new pack.
+Review changed assets, verify the atlas and dictionary digests in `src/replayVersion.json`, then run the test suite. Run `python -m native.build` after changing road data to rebuild the [native graph](training.md). Use `--wasm` to refresh the offline viewer as well. The graph hash identifies the directed edge numbering used by itineraries and continuous recordings.

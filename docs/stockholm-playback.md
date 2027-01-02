@@ -1,5 +1,7 @@
 # Stockholm playback profile
 
+> Historical measurements from the Kinegami canvas renderer. The standalone Journey viewer now uses PixiJS. See [current verification commands](../README.md#verify-and-build).
+
 At revision `a80d075`, the full 12-leg browser drive reached Mission complete at
 5,500.47 m. All 4,832 simulation ticks produced canvas draws. A Node replay
 matched every route distance within 0.00001 m and reported no collisions.
@@ -76,7 +78,7 @@ callbacks observing fresh draws was 132.0 ms.
    after DOM mutations. Test caching dimensions via ResizeObserver and
    resolving theme colors only when needed. Measure total layout and paint
    again because delaying layout can move cost elsewhere.
-4. **Reduce allocation in planning.** [planHighway](../web/src/features/planner/roadPlanner.js)
+4. **Reduce allocation in planning.** [planHighway](https://github.com/BenGravell/kinegami/blob/fdc1921204cf8e1363fd3ac407c6879b9f3527cc/web/src/features/planner/roadPlanner.js)
    evaluates up to 399 × 51 trajectory points. CPU hot spots included
    scorePath, paved, worldPose and rollout. Test reusable numeric buffers
    and retain all pavement and collision checks. In the CPU trace 14 of 15
@@ -89,7 +91,7 @@ callbacks observing fresh draws was 132.0 ms.
 1. Street bounds include the outer stroke. At the start of every Stockholm
    leg, the culled and uncropped renders were pixel-identical in Chromium at
    both 1366 × 850 and 390 × 844.
-2. [Playback](../web/src/features/planner/useMissionPlayback.js) uses a worker
+2. [Playback](https://github.com/BenGravell/kinegami/blob/fdc1921204cf8e1363fd3ac407c6879b9f3527cc/web/src/features/planner/useMissionPlayback.js) uses a worker
    to compute the next two snapshots. It transfers projected coordinates,
    caches Path2D shapes and interpolates camera and traffic poses on display
    frames. The dashboard and candidate sets still update at simulation rate.
@@ -115,7 +117,7 @@ callbacks observing fresh draws was 132.0 ms.
 
 ## Reproduction and limits
 
-From `web/`, with Playwright Chromium installed, run
+In the [Kinegami checkout at fdc1921](https://github.com/BenGravell/kinegami/tree/fdc1921204cf8e1363fd3ac407c6879b9f3527cc), install dependencies and Playwright Chromium in `web/`, then run
 
 ```sh
 npm run build -- --minify false

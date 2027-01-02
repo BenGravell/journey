@@ -31,4 +31,4 @@ All twelve cases had a feasible candidate within 0.25 m at every sample. The lar
 
 ## Reproduction
 
-Run the [training commands](training.md#matched-evaluation-and-curricula) after building the simulator. The sweep writes per-policy timing data and the individual drive results in `runs/phase12/comparison.json`. The coverage script prints the selected controls and errors for each leg.
+Run the [training commands](training.md#matched-evaluation-and-curricula) after building the simulator. The sweep writes timing output in each policy’s `training.json` and individual drive results in `runs/phase12/comparison.json`. The coverage script prints the selected controls and errors for each leg.

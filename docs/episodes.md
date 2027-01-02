@@ -7,7 +7,7 @@ Import `createSimulation` and `replay` from `journey`. Each instance owns its ep
 - `createSimulation({ seed, leg, emergencyMode, maxSteps })` starts at tick zero. Defaults are 309, 0, false and 10000. The seed is an unsigned 32-bit integer, the leg is zero-based (0 through 11) and maxSteps is a positive safe integer.
 - `reset()` repeats the last configuration. Passing an options object replaces that configuration and fills omitted fields with defaults. It returns the first observation.
 - `observe()` returns an independent snapshot of the current decision point. Actor spawning happens once before the decision. Repeated reads do not advance time.
-- `step('expert')` advances the story planner by 100 ms and returns `{ observation, action, terminated, truncated }`. The selected primitive ID is recorded for replay. External action selection and masks have been retired. Use the [continuous simulator](training.md) to train policies.
+- `step('expert')` advances the story planner by 100 ms and returns `{ observation, action, terminated, truncated }`. The selected primitive ID is recorded for replay. The public step API accepts only `expert`. Use the [continuous simulator](training.md#gymnasium-and-stable-baselines3) to train policies.
 - Collision or arrival terminates the episode. A step limit truncates it only when neither terminal event occurred. The observation’s reason is null, 'collision', 'arrival' or 'time-limit'. Reset before stepping a finished episode. Rewards belong to the downstream task.
 
 ## Policy inputs
@@ -26,7 +26,7 @@ Select **Open replay** in the standalone viewer and choose a recording JSON file
 
 ## Reference drive
 
-During extraction, the default seed 309 drive matched Journey a90f43a in station, x, y and speed on all 6,671 steps. It arrived at 5,497 m with zero speed. Replaying a JSON round trip verified 68 checkpoints and reproduced the final observation. To repeat the recording and replay check in this checkout, run the following as a Node ES module.
+During extraction, the default seed 309 drive matched Journey a90f43a in station, x, y and speed on all 6,671 steps. It arrived at 5,497 m with zero speed. Replaying a JSON round trip verified 68 checkpoints and reproduced the final observation. To repeat the recording and replay check in this checkout, run the following as a Node ES module. Use `npm run test:traces` to compare the full drive, collision and reroute against the committed traces.
 
 ```js
 import assert from 'node:assert/strict';

@@ -32,19 +32,22 @@ See the [episode API](docs/episodes.md) for expert observations, termination and
 
 ## Continuous trajectory planning
 
-Journey develops continuous Legendre–Frenet planning on the full Stockholm graph. The C simulator runs on the CPU and shares its motion kernel with the offline WebAssembly viewer. Start with GCC, G++, Git, Clang with wasm-ld, Python 3.11+ and Node 24.
+Journey-v0 uses a C simulator to plan continuous Legendre–Frenet trajectories on the Stockholm graph. For a first SB3 run, use Node 24, Python 3.11+ in a virtual environment and GCC. Run these commands from the repository root.
 
 ```sh
-python -m native.build --wasm
-python -m native.rltools --steps 65536 --out runs/first
+npm ci
+python -m native.build
+python -m pip install -e ".[train]"
+python -m journey_gym.train --algo ppo --worlds 8 --steps 65536 --out runs/ppo
 ```
 
-Open build/native/replay.html and load a recorded episode. Read the [motion and observation contract](docs/frenet.md) and [training guide](docs/training.md) for Gymnasium, Stable Baselines PPO and SPO, custom trips and verification. The JavaScript story expert remains the driver for Kinegami.
+This saves `runs/ppo.zip`. Use `--algo spo` for SPO or `--parallel` to run each world in its own CPU process. The [training guide](docs/training.md) covers rollout sizes, point-to-point drives, the offline WebAssembly viewer and the separate RLtools experiments. See the [motion and observation contract](docs/frenet.md) for action limits and rewards.
 
 ## Verify and build
 
 ```sh
 npm test
+npm run test:traces
 npm run build
 npx playwright install chromium
 npm run test:browser
@@ -54,7 +57,7 @@ The browser test serves the production output at /journey/. Deploy the contents 
 
 ## Embed and release
 
-Import `journey/viewer.css` once and lazy-load `journey/viewer` in a React host. Use `journey/motion` for synchronous figures and `journey` for the headless simulator. The [migration plan](docs/migration.md#phase-6-repository-independence) describes compatibility checks, release tags and rollback.
+Import `journey/viewer.css` once and lazy-load `journey/viewer` in a React host. Use `journey/motion` for synchronous figures and `journey` for the headless simulator. The [release procedure](docs/migration.md#phase-6-repository-independence) covers compatibility checks, release tags and rollback.
 
 ## Credits
 

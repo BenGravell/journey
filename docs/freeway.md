@@ -1,24 +1,12 @@
-> Historical experiment. The discrete tasks, checkpoints and commands on this page are retired. See [current training](training.md).
+> Historical experiment with a retired discrete task. Results apply to the revision linked below. See [current training](training.md) and [Phase 12 results](phase12.md) for Journey-v0.
 
 # Freeway-v2 CPU training
 
-This Phase 8 experiment uses the PufferLib 5 native environment API for batched simulation and Stable-Baselines3 for PPO and SPO. The [Phase 7 build instructions](native.md) still apply. The optional upstream CPU evaluator runs both tasks with untrained policies. Browser WASM is a parity test only. The story still needs only the JavaScript package.
+Phase 8 used the PufferLib 5 native environment API for batched simulation and Stable-Baselines3 for PPO and SPO. It extended the [Phase 7 prototype](native.md) with reactive traffic. The upstream CPU evaluator ran both tasks with untrained policies. WebAssembly served as a parity test.
 
-## Run
+## Historical setup
 
-From Journey with the train dependencies, Node and GCC installed, use a fresh output directory per run.
-
-~~~sh
-python -m native.build
-python -m unittest native.test_batch native.test_freeway -v
-python -m native.sweep --repeats 3
-python -m native.train --backend freeway --algo spo --steps 65536 --worlds 128 --out runs/spo128
-python -m native.train --backend freeway --algo ppo --steps 65536 --worlds 128 --out runs/ppo128
-~~~
-
-Each run saves model.zip, metrics.json and a standard episode file per held-out seed. The trainer reloads the checkpoint, checks its task version and validates every evaluation tick against live JavaScript before exporting recordings. Open episode-77.json through the viewer's replay file input. To run the browser checks, build with `python -m native.build --wasm` before the production web build and `npm run test:browser`.
-
-Use `--simd auto` (default), `scalar`, `avx2` or `avx512`. GCC x86 builds dispatch the eight-car IDM acceleration calculation to AVX-512F, AVX2 or scalar in that order. Other builds use portable C. Unsupported explicit modes fail. PyTorch selects its own CPU kernels independently. Freeway defaults to four learner threads and the largest power-of-two minibatch up to 1,024 dividing the rollout of 64 steps per world. Override with `--threads` and `--minibatch`. See [experimental learner devices](training.md#learner-devices) for CUDA, XPU and DirectML opt-in. No accelerator was tested here.
+The [original instructions and source for b692fffcd318c814523652ed8657edc095efea5f](https://github.com/BenGravell/journey/blob/b692fffcd318c814523652ed8657edc095efea5f/docs/freeway.md) use the simulator and dependencies from that revision. For current commands see [Journey-v0 training](training.md).
 
 ## Scope and parity
 

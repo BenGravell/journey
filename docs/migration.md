@@ -1,10 +1,10 @@
 # Journey as a standalone driving simulator
 
-Current direction — [continuous Legendre–Frenet planning](frenet.md). The [training guide](training.md) supersedes prior experiments and commands in this log. Kinegami continues using the story expert.
+The [training guide](training.md) describes the current continuous simulator. The [episode API](episodes.md) covers the JavaScript story expert. This log records the original design and historical experiments, including the retired discrete tasks.
 
 ## Migration log
 
-Journey owns the viewer, simulation, training adapters and atlas. Kinegami owns the story, exports the dictionary and pins an immutable Journey source archive with an npm integrity digest.
+Journey owns the viewer, simulation, training code and atlas. Kinegami owns the story, exports the dictionary and pins an immutable Journey source archive with an npm integrity digest.
 
 - [x] Extract the standalone drive, map, workers, tests and lightweight motion imports.
 - [x] Switch the story to the package and remove its planner tree. The first pin was a90f43a.
@@ -15,11 +15,14 @@ Journey owns the viewer, simulation, training adapters and atlas. Kinegami owns 
 
 - [x] Benchmark CPU learner efficiency and driving quality in [Phase 9](#phase-9-cpu-training-and-policy-evaluation).
 - [x] Run a native training curriculum across the [Stockholm atlas](#phase-10-stockholm-atlas).
-- [x] Generate continuous Frenet trajectories in C and train with [RLtools PPO](frenet.md).
+- [x] Generate continuous Frenet trajectories in C and train with [RLtools PPO](training.md).
 
 - [x] Replace the discrete training tasks and public action menu with a single continuous simulator, graph geometry, reactive forecasts and deterministic browser playback.
+- [x] Use SB3 for Python training with [serial and parallel rollouts](training.md#gymnasium-and-stable-baselines3).
 
 ## Original design
+
+The design notes below describe the initial proposal. The implementation log starts at [Phase 3](#phase-3-implementation).
 
 Create one Journey repository with a playable standalone app, an embeddable viewer and a headless simulation library. Keep Kinegami as a consumer of pinned releases. Start by moving the working JavaScript and adding TypeScript at public boundaries. Keep React, Vite and the Pixi renderer. Give Python users a Gymnasium interface. If native training performance becomes a priority, target one Rust implementation built for both Python and the browser.
 
@@ -35,7 +38,7 @@ The first useful test of independence is whether someone can run a seeded drive,
 | Journey expert | Candidate generation, scoring, emergency behavior and optional diagnostics | A policy that can drive, teach or be replaced. |
 | Journey Stockholm pack | Map builders, road graph, corners, default itinerary, surface data and optional scenery | Version logical roads separately from appearance. Include source credits, provenance and checksums. |
 | Journey viewer and app | Route editor, workers, playback, camera, inspector, sound and scoped styles | Same viewer in both hosts. Standalone app owns its own navigation and scenario controls. |
-| Journey Python | Gymnasium tasks, observations, rewards, vector adapter and evaluation | Imports no UI. Depends on a compatible simulation build and scenario. |
+| Journey Python | Gymnasium environment, observations, rewards, SB3 training and evaluation | Imports no UI. Depends on a compatible simulation build and scenario. |
 
 These are module boundaries. Initially publish just a lightweight motion package and a viewer distribution, plus the headless entry point for developers. Keep internal packages in one workspace and release compatible versions together.
 
@@ -62,7 +65,7 @@ const HighwayPlanner = lazy(() => import('journey/viewer'))
 
 Use React as a peer dependency. Scope viewer CSS and let the host supply theme tokens. Unmount stops both workers, animation, audio and event listeners. Keep guide prose replaceable by the host if the two editions diverge.
 
-The [current Vite build](https://github.com/BenGravell/kinegami/blob/204f907eeed752d798b1d79ed1425046859ef931/web/vite.config.js) uses a relative base, disables publicDir and collects emitted assets for the [service worker](https://github.com/BenGravell/kinegami/blob/204f907eeed752d798b1d79ed1425046859ef931/web/src/serviceWorker.js). A separate copy after build would miss that inventory. The atlas alone contains 603 files totaling 206,618,682 bytes on disk, about 197 MiB. This is not initial network traffic.
+The [original Kinegami Vite build](https://github.com/BenGravell/kinegami/blob/204f907eeed752d798b1d79ed1425046859ef931/web/vite.config.js) uses a relative base, disables publicDir and collects emitted assets for the [service worker](https://github.com/BenGravell/kinegami/blob/204f907eeed752d798b1d79ed1425046859ef931/web/src/serviceWorker.js). A separate copy after build would miss that inventory. The atlas alone contains 603 files totaling 206,618,682 bytes on disk, about 197 MiB. This is not initial network traffic.
 
 Have Journey build workers and a URL manifest in its own CI. Provide one Vite plugin alongside the viewer to serve the pinned pack in development and emit it under assets/ before cache inventory in production. Resolve worker and tile URLs relative to the emitted manifest. Keep content hashes and the numbered tile naming convention used for cache eviction. Fetch visible scenery on demand. Verify [Vite worker handling](https://vite.dev/guide/features.html#web-workers) against a packed release, including development dependency optimization. Avoid requiring the host to transform dependency-internal glob imports.
 
@@ -72,7 +75,7 @@ If independent hosting later becomes essential, a versioned iframe can isolate C
 
 ## Make the expert optional
 
-[stepHighway](../src/features/planner/roadPlanner.js#L911) calls planHighway and applies sample 1 of the winner, including its world pose, heading, speed and quintic state. Sending back the reported acceleration alone would lose information. [mission.worker.js](../src/features/planner/mission.worker.js) also advances on initialization and assigns actor IDs. Move stable IDs into the simulation and expose tick zero on reset. Keep the existing first-frame convention in the viewer adapter.
+[stepHighway](../src/features/planner/roadPlanner.js) calls planHighway and applies sample 1 of the winner, including its world pose, heading, speed and quintic state. Sending back the reported acceleration alone would lose information. [mission.worker.js](../src/features/planner/mission.worker.js) also advances on initialization and assigns actor IDs. Move stable IDs into the simulation and expose tick zero on reset. Keep the existing first-frame convention in the viewer adapter.
 
 1. Prepare the tick once, including actor spawning and junction updates. Preserve current ordering. Expose only observable state to the agent.
 2. Let the expert or an external policy select a motion primitive. Initially use the existing candidate generator with stable semantic IDs and a validity mask. Include special maneuvers and a defined fallback. Never use the rank after scoring as the action ID. Check that the expert winner can be represented across all supported scenarios.
@@ -110,16 +113,16 @@ Local Node v24.22.3, two sequential runs in one process, seed 23, Stockholm leg 
 
 ## Phase 3 implementation
 
-The [headless episode API](episodes.md) supports external motion selection, expert actions and checkpointed JSON replay. The mission simulation owns actor IDs. The browser worker still advances on its first request and can hold a completed mission for display. Headless episodes expose tick zero and stop on arrival, collision or truncation.
+Phase 3 introduced external motion selection and checkpointed replay. The current [headless episode API](episodes.md) accepts expert actions and replays recorded motion IDs. The mission simulation owns actor IDs. The browser worker still advances on its first request and can hold a completed mission for display. Headless episodes expose tick zero and stop on arrival, collision or truncation.
 
 ## Phase 4 implementation
 
-[Training and evaluation](training.md) now supports Gymnasium, a batched Stable-Baselines3 environment, PPO and SPO. JSON episodes can be replayed in the standalone viewer. The Python package runs the existing JavaScript simulation in a persistent Node process.
+Phase 4 added Gymnasium, Stable-Baselines3 PPO and SPO, and replay in the standalone viewer. The Python package ran the JavaScript simulator in a persistent Node process. The [current training path](training.md) uses the C simulator.
 
 
 ## Phase 5 implementation
 
-[Throughput and native integration](throughput.md) records the measurements, optional PufferDrive and OpenGigaFlow vector adapters and the proposed native experiment. Sparse policy actions now skip unrelated candidate paths. One and two Node workers produced identical evaluation logs after a traffic isolation fix. The next performance step is a bounded native prototype with trace comparisons before committing to a port. The story still consumes the pinned Journey release.
+Sparse policy actions skipped unrelated candidate paths. One and two Node workers produced identical evaluation logs after a traffic isolation fix. The [throughput report](throughput.md#phase-5-discrete-benchmarks) preserves those measurements.
 
 ## Phase 6 repository independence
 
@@ -127,15 +130,15 @@ Use `journey/viewer.css` alongside the viewer. Vite resolves worker modules and 
 
 **Bundle investigation.** The baseline production build emitted 5,364,469 bytes for the standalone entry and 4,428,055 and 4,390,933 bytes for the mission and route workers. All three embed the same corner patches, nodes and crossings through static cityMap imports. Those three arrays account for about 3.2 MB per bundle before compression. The story loads the viewer lazily. Preserve synchronous Node imports and the independent workers for this release. A future optimization could give all three browser contexts one content-addressed map URL and measure startup, offline cache upgrades and memory before changing the loader.
 
-**Behavior checks.** Run `npm run test:traces` with Node 24. The baseline at d583d22 covers the full 6,671-tick default drive, a 50-tick acceleration collision and a 100-tick reroute with emergency mode switched on and off. Rows start at tick zero and contain the selected motion ID, event, ordered contact types, x, y, heading and speed. Actions and events match exactly. Tolerances are 0.0001 m, 0.0001 m/s and 0.000001 rad. Only regenerate with `node scripts/traces.mjs --record` after reviewing intentional behavior changes. Phase 8 extends these checks to reactive actor trajectories, action masks and reward components.
+**Behavior checks.** Run `npm run test:traces` with Node 24. The baseline at d583d22 covers the full 6,671-tick default drive, a 50-tick acceleration collision and a 100-tick reroute with emergency mode switched on and off. Rows start at tick zero and contain the selected motion ID, event, ordered contact types, x, y, heading and speed. Actions and events match exactly. Tolerances are 0.0001 m, 0.0001 m/s and 0.000001 rad. Only regenerate with `node scripts/traces.mjs --record` after reviewing intentional behavior changes. The [native checks](training.md#checks) cover the continuous simulator separately.
 
-**Release procedure.** CI runs simulator, trace, browser, Python and atlas tests. It checks public exports and compares the dictionary against Kinegami main. Locally run `node scripts/check-story.mjs ../kinegami/web/src/features/rollout/terminalStates.json` or pass any exported fixture path. After updating the package version and lockfile, push a matching v-prefixed version tag to publish a GitHub source release automatically after verification. Kinegami pins the full commit SHA with npm's lockfile integrity check. Rebuild and test the story before deploying. Restore the previous package manifest, lockfile and matching stylesheet import together for rollback.
+**Release procedure.** CI runs simulator, trace, browser, Python and atlas tests. It builds the continuous C and WebAssembly simulators and runs a short RLtools training and replay check. It checks public exports and compares the dictionary against Kinegami main. Locally run `node scripts/check-story.mjs ../kinegami/web/src/features/rollout/terminalStates.json` or pass any exported fixture path. After updating the package version and lockfile, push a matching v-prefixed version tag to publish a GitHub source release automatically after verification. Kinegami pins the full commit SHA with npm's lockfile integrity check. Rebuild and test the story before deploying. Restore the previous package manifest, lockfile and matching stylesheet import together for rollback.
 
 ## Phase 7 native batched simulation
 
-Use PufferLib and proceed with a native batched simulation prototype while preserving browser compatibility and deterministic replay.
+Phase 7 tested native batching with PufferLib 5.
 
-Start with one seeded Stockholm leg, a contiguous CPU batch and the PufferLib native environment interface. Compare against frozen JS traces before adding CUDA or replacing any production logic. Keep the existing browser build and recording format working. Require a recorded policy episode to replay in the viewer, verify event and motion selection parity, and benchmark end-to-end learner speed and peak memory at matched world counts. Evaluate one shared kernel for Python and browser WASM before committing to a port. See the [experiment plan](throughput.md#native-experiment).
+Start with one seeded Stockholm leg, a contiguous CPU batch and the PufferLib native environment interface. Compare against frozen JS traces before adding CUDA or replacing any production logic. Keep the existing browser build and recording format working. Require a recorded policy episode to replay in the viewer, verify event and motion selection parity, and benchmark end-to-end learner speed and peak memory at matched world counts. Evaluate one shared kernel for Python and browser WASM before committing to a port. See the [Phase 7 results](native.md).
 
 
 ### Phase 7 implementation
@@ -161,7 +164,7 @@ Keep CPU as the default. Allow explicit experimental accelerator selection witho
 
 ### Phase 8 implementation
 
-[Freeway-v2 results and commands](freeway.md) cover six seconds of reactive through traffic with two ego lane targets, eight training seeds and four held-out seeds. The native CPU path and the test-only browser WASM share the transition code. The deployed viewer consumes ordinary Journey logs. The full route and scheduled NPC lane changes remain outside the experiment.
+[Freeway-v2 results](freeway.md) cover six seconds of reactive through traffic with two ego lane targets, eight training seeds and four held-out seeds. The native CPU path and the test-only browser WASM share the transition code. The deployed viewer consumes ordinary Journey logs. The full route and scheduled NPC lane changes remain outside the experiment.
 
 Learner updates and inference accounted for about 86% of the 128-world PPO run. Next, compare learner settings at equal optimizer budgets and repeat the driving evaluation across training seeds. Keep accelerator testing opt-in on compatible hosts.
 
@@ -194,13 +197,13 @@ Keep the held-out trips fixed. Add advance warning of crossing occupancy, test c
 
 ## Phase 11 continuous trajectory planning
 
-[Frenet-v1](frenet.md) connects RLtools PPO to a C11 pair of longitudinal and lateral quintics. The four-dimensional actor replans at 10 Hz. A C++ adapter handles the RLtools interface and actor persistence. The offline viewer checks both the JavaScript trajectory equations and the C kernel compiled to WASM.
+[Frenet-v1](https://github.com/BenGravell/journey/blob/fbf039970f4225a0bb81fa8a4d67176f2fb3a943/docs/frenet.md) connected RLtools PPO to a C11 pair of longitudinal and lateral quintics. The four-dimensional actor replanned at 10 Hz. A C++ adapter handled the RLtools interface and actor persistence. The offline viewer checked both the JavaScript trajectory equations and the C kernel compiled to WASM.
 
 Three CPU runs reached a median 11,012 training transitions/s. The policies collided on 22 of 30 evaluation drives.
 
 ## Phase 12 continuous-only development
 
-Keep the environment ID `Journey-v0` fixed throughout pre-development, including changes to planning, observations and rewards. Track any file format revisions separately. See the [gap analysis](frenet.md#capabilities-still-missing) for the differences from the previous environments. The story still owns its interactive expert experience through Journey's viewer and motion exports.
+Phase 12 kept the environment ID `Journey-v0` across changes to planning, observations and rewards. Track any file format revisions separately. See the [gap analysis](frenet.md#capabilities-still-missing) for the differences from the previous environments. The story still owns its interactive expert experience through Journey's viewer and motion exports.
 
 1. Address stalling first. Compare held-out progress, time stopped, collisions, arrival, reward and projection rates against coast and braking. Repeat across seeds before promoting a policy.
 2. Model opposing traffic and legal travel direction, then add oriented collision checks, explicit crossing actors and denser boundary sampling. Measure coverage against the expert on matched situations.
@@ -208,4 +211,4 @@ Keep the environment ID `Journey-v0` fixed throughout pre-development, including
 
 ### Phase 12 results
 
-[Phase 12](phase12.md) adds a low-speed cost, legal lateral targets, opposing traffic, moving crossing actors, oriented contact and denser boundary checks. The CPU sweep evaluated twelve policies on 30 matched cases each. Stopped time varied across training seeds, and the low-speed cost reduced arrivals on both curricula. No policy was promoted. The [continuous contract](frenet.md) describes the revised recording and checkpoint formats.
+[Phase 12](phase12.md) added a low-speed cost, legal lateral targets, opposing traffic, moving crossing actors, oriented contact and denser boundary checks. The CPU sweep evaluated twelve policies on 30 matched cases each. Stopped time varied across training seeds, and the low-speed cost reduced arrivals on both curricula. No policy was promoted. The [continuous contract](frenet.md) describes the revised recording and checkpoint formats. The [throughput report](throughput.md) covers SB3 and RLtools on the same simulator.
