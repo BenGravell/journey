@@ -10,6 +10,7 @@ enum {
   FR_TRAFFIC = FR_ROAD + 6 * 10,
   FR_OBS = FR_TRAFFIC + 4 * 8 * 4
 };
+#define FR_STALL_COST 0.15
 typedef struct Frenet Frenet;
 int fr_load(const char *file);
 Frenet *fr_new(unsigned seed);
@@ -22,6 +23,11 @@ float fr_step(Frenet *world, const float *action, float *obs, int *reason);
 // origin.
 int fr_sample(const Frenet *world, double seconds, double out[6]);
 void fr_frame(Frenet *world, double *out);
+int fr_set_stall_cost(Frenet *world, double cost);
+// Enables timing and returns cumulative seconds for simulation, observation
+// construction excluding forecasts, and forecasts respectively.
+void fr_profile(Frenet *world, double seconds[3]);
+int fr_set_horizon(Frenet *world, int ticks);
 int fr_start(const Frenet *f);
 unsigned fr_seed(const Frenet *f);
 int fr_held(int i);

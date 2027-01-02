@@ -8,6 +8,7 @@
 enum { CARS = 8 };
 typedef struct {
   double x[CARS], speed[CARS], goal[CARS], lane[CARS];
+  int direction[CARS];
 } Cars;
 // Evaluate all eight IDM accelerations together. The leader search and
 // bumper constraint on either side deliberately keep actor identity/order.

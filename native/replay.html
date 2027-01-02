@@ -19,7 +19,7 @@ footer{margin-top:20px}a{color:inherit}output{font-variant-numeric:tabular-nums}
 <output id="status">Loading road graph…</output>
 <canvas width="1500" height="760" aria-label="Stockholm road network and recorded route"></canvas>
 <nav><button id="play">Play</button><button id="zoom">Full atlas</button><input id="seek" aria-label="Replay tick" type="range" min="0" value="0"><output id="stats"></output></nav>
-<footer><span><strong>Mint</strong> route · White ego · Amber vehicles · Coral occupied crossing</span>
+<footer><span><strong>Mint</strong> route · White ego · Amber traffic · Blue oncoming · Coral crossing actors</span>
 <span><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> · Trafikverket NVDB</span></footer>
 <script type="module">
 /*REFERENCE*/
@@ -71,10 +71,13 @@ function draw(){
    }
    ctx.strokeStyle='#c398ff';ctx.lineWidth=7;ctx.stroke();
   }
-  for(const e of sim.path)if(sim.hazard(e,f[6]-1))dot(e.x+e.len*e.dx,e.y+e.len*e.dy,9,'#ff746f');
+  for(const e of sim.path){
+   const actor=sim.crossing(e,f[6]-1);
+   if(actor)dot(actor.x,actor.y,[0,5,7,9][actor.type],'#ff746f');
+  }
   for(let i=16;i<40;i+=3){
    const s=f[i],e=sim.at(s),offset=f[i+2];
-   if(s<f[13])dot(e.x+(s-e.begin)*e.dx-offset*e.dy,e.y+(s-e.begin)*e.dy+offset*e.dx,9,'#f3b95d');
+   if(s>=0&&s<f[13])dot(e.x+(s-e.begin)*e.dx-offset*e.dy,e.y+(s-e.begin)*e.dy+offset*e.dx,9,f[i+1]<0?'#64b5f6':'#f3b95d');
   }
  }
  dot(f[0],f[1],wide?7:13,'white');

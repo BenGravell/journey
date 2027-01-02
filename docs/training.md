@@ -38,9 +38,19 @@ with gym.make("Journey-v0", record=True) as env:
 
 Read the [control, observation and reward definitions](frenet.md). Use reset options with start for a fixed directed edge or route for a list of connected edges. Explicit itineraries accept vehicle (car or van) and horizon (1–36000 ticks). The optional traffic_seed overrides the episode seed for route and traffic generation.
 
-For a point-to-point drive use `python -m native.itinerary START GOAL --model runs/ppo.zip --out drive.json`, replacing START and GOAL with reachable directed segment IDs. Omit --model for zero controls. This targets the road centre while coasting. Use --vehicle van for van limits.
+For a point-to-point drive use `python -m native.itinerary START GOAL --model runs/ppo.zip --out drive.json`, replacing START and GOAL with reachable directed segment IDs. Omit --model for zero controls. This targets the midpoint of the legal travel side while coasting. Use --vehicle van for van limits.
 
 The optional PufferDrive fork and OpenGigaFlow Python wrappers accept one ten-vector per world through journey_gym.puffer.PufferJourney and journey_gym.giga.GigaJourney. Their shared adapter steps independent C worlds serially and automatically resets completed episodes.
+
+## Matched evaluation and curricula
+
+```sh
+python -m native.evaluate --out runs/compare.json --workers 3 --actor runs/first/actor.bin
+python -m native.sweep --out runs/phase12 --steps 65536 --train-seeds 23 24 25 --eval-seeds 1001 2001 3001 --horizons 200 600 --stall-costs 0 0.15 --workers 3
+node native/expert-coverage.mjs
+```
+
+The evaluator runs the native CPU executable in parallel processes. Each seed selects a block of ten held-out starts. Use repeated `--actor` arguments to compare saved RLtools actors with coasting and full braking. The output preserves per-trip progress, stopped time, reward, adjustments, projection rate and termination. The sweep starts each policy from scratch. At the midpoint of training, new episodes switch from the requested horizon to 600 ticks. Evaluation always uses the same 600-tick limit and 0.15 low-speed cost. See the [experiment results](phase12.md).
 
 ## Checks
 

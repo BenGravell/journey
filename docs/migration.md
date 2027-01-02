@@ -205,3 +205,7 @@ Keep the environment ID `Journey-v0` fixed throughout pre-development, including
 1. Address stalling first. Compare held-out progress, time stopped, collisions, arrival, reward and projection rates against coast and braking. Repeat across seeds before promoting a policy.
 2. Model opposing traffic and legal travel direction, then add oriented collision checks, explicit crossing actors and denser boundary sampling. Measure coverage against the expert on matched situations.
 3. Profile forecast cost and learner latency separately. Restore native parallel evaluation and curriculum sweeps for the continuous model. Keep the CPU path primary and optional accelerators isolated to backend settings.
+
+### Phase 12 results
+
+[Phase 12](phase12.md) adds a low-speed cost, legal lateral targets, opposing traffic, moving crossing actors, oriented contact and denser boundary checks. The CPU sweep evaluated twelve policies on 30 matched cases each. Stopped time varied across training seeds, and the low-speed cost reduced arrivals on both curricula. No policy was promoted. The [continuous contract](frenet.md) describes the revised recording and checkpoint formats.

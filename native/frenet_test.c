@@ -1,6 +1,6 @@
+#include "frenet.c"
 #include <assert.h>
 #include <string.h>
-#include "frenet.c"
 
 static void near_value(double x, double y) { assert(fabs(x - y) < 1e-7); }
 int main(void) {
@@ -67,8 +67,41 @@ int main(void) {
     a[5] = side;
     a[9] = 0;
     assert(isfinite(fr_step(f, a, obs, &reason)));
-    near_value(sample_axis(&f->plan.d, 5).p, side * margin_at(&f->trip, 0));
+    near_value(sample_axis(&f->plan.d, 5).p,
+               side < 0 ? right_limit(&f->trip, 0) : left_limit(&f->trip, 0));
   }
+  // Check a narrow edge between two ordinary 100 ms samples.
+  assert(fr_reset(f, 200, 23, obs));
+  Trip *w = &f->trip;
+  int narrow = id;
+  while (narrow < EDGES && fabs(graph[VALUES - EDGES + narrow]) > 4)
+    narrow++;
+  assert(narrow < EDGES);
+  w->n = 3;
+  w->path[0] = w->path[2] = 200;
+  w->path[1] = narrow;
+  w->end[0] = .41;
+  w->end[1] = .42;
+  w->end[2] = 100;
+  Motion motion = {0};
+  motion.stop = 6;
+  motion.s = axis(0, 10, 0, 0, 0, 0, 0);
+  motion.d = axis(-1.5, 0, 0, 0, 0, 0, 0);
+  assert(inside(w, 0, -1.5) && !fits(w, &motion));
+
+  assert(!fr_set_stall_cost(f, NAN) && !fr_set_horizon(f, 0));
+  assert(fr_set_horizon(f, 1));
+  assert(fr_reset(f, -1, 0, obs));
+  assert(isfinite(fr_step(f, a, obs, &reason)) && reason == 3);
+  assert(fr_reset(f, 200, 23, obs));
+  assert(w->horizon == FR_TICKS);
+  w->speed = 0;
+  memset(a, 0, sizeof a);
+  float idle = fr_step(f, a, obs, &reason);
+  assert(fr_set_stall_cost(f, 0));
+  assert(fr_reset(f, 200, 23, obs));
+  w->speed = 0;
+  near_value(fr_step(f, a, obs, &reason) - idle, .15);
   a[9] = NAN;
   assert(isnan(fr_step(f, a, obs, &reason)));
   fr_free(f);

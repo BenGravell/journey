@@ -9,6 +9,7 @@ __attribute__((export_name("itinerary"))) int custom(int n, unsigned seed,
                                                      int horizon, int van) {
   active = itinerary(&continuous.trip, ids, n, horizon, van);
   continuous.apply = scalar;
+  continuous.stall_cost = FR_STALL_COST;
   if (active) fr_begin(&continuous, seed);
   return active;
 }
@@ -24,6 +25,7 @@ __attribute__((export_name("fr_reset"))) int reset_motion(int id,
   active = 0;
   if (id < 0 || id >= EDGES) return 0;
   continuous.apply = scalar;
+  continuous.stall_cost = FR_STALL_COST;
   fr_depart(&continuous, id, seed);
   active = 1;
   return continuous.trip.n;

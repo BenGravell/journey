@@ -74,10 +74,35 @@ def build(repo):
     )
 
 
+def ensure_built(repo, force=False):
+    sources = [
+        ROOT / "native" / name
+        for name in (
+            "rltools.py",
+            "learner.cpp",
+            "legendre.h",
+            "observation.h",
+            "frenet.h",
+            "frenet.c",
+            "city.h",
+            "traffic.h",
+            "actors.h",
+        )
+    ]
+    sources.append(OUT / "graph.h")
+    if (
+        force
+        or not EXE.exists()
+        or any(p.stat().st_mtime_ns > EXE.stat().st_mtime_ns for p in sources)
+    ):
+        build(repo)
+
+
 def recordings(trace, out, meta):
     logs = [
         dict(
             task="Journey-v0",
+            format=2,
             graph=meta["hash"],
             config=dict(start=edge, seed=i + 1001),
             actions=[],
@@ -95,6 +120,7 @@ def recordings(trace, out, meta):
     for log in logs:
         frames = log["frames"]
         last = frames[-1]
+        adjustments = sum(int(f[11]) for f in frames)
         seed = log["config"]["seed"]
         episodes.append(
             dict(
@@ -102,7 +128,10 @@ def recordings(trace, out, meta):
                 ticks=len(frames),
                 progress=last[2],
                 reason=["running", "collision", "arrival", "timeout"][int(last[8])],
-                adjustments=sum(int(f[11]) for f in frames),
+                adjustments=adjustments,
+                projection_rate=adjustments / len(frames),
+                stopped_seconds=sum(f[3] < 0.5 for f in frames) * 0.1,
+                reward=sum(f[12] for f in frames),
                 continued=sum(f[52] > 1 for f in frames),
             )
         )
@@ -129,32 +158,14 @@ def main():
     meta = json.loads((OUT / "stockholm.json").read_text())
     if hashlib.sha256((OUT / "stockholm.bin").read_bytes()).hexdigest() != meta["hash"]:
         parser.error("Graph hash mismatch")
-    sources = [
-        ROOT / "native" / name
-        for name in (
-            "rltools.py",
-            "learner.cpp",
-            "legendre.h",
-            "observation.h",
-            "frenet.h",
-            "frenet.c",
-            "city.h",
-            "traffic.h",
-        )
-    ]
-    sources.append(OUT / "graph.h")
-    if (
-        args.build
-        or not EXE.exists()
-        or any(p.stat().st_mtime_ns > EXE.stat().st_mtime_ns for p in sources)
-    ):
-        build(args.rl_tools)
+    ensure_built(args.rl_tools, args.build)
     out = args.out.resolve()
     out.mkdir(parents=True)
     actor = args.actor.resolve() if args.actor else out / "actor.bin"
     iterations = 0 if args.actor else args.steps // ROLLOUT
     result = dict(
         task="Journey-v0",
+        format=2,
         graph=meta["hash"],
         rltools=REV,
         seed=args.seed,
@@ -173,7 +184,26 @@ def main():
             seconds = float(
                 next(line.split()[1] for line in stdout.splitlines() if line.startswith("seconds "))
             )
-            result.update(seconds=seconds, sps=args.steps / seconds)
+            profile = list(
+                map(
+                    float,
+                    next(
+                        line.split()[1:]
+                        for line in stdout.splitlines()
+                        if line.startswith("profile ")
+                    ),
+                )
+            )
+            result.update(
+                seconds=seconds,
+                sps=args.steps / seconds,
+                profile_seconds=dict(
+                    simulation=profile[0],
+                    observation=profile[1],
+                    forecast=profile[2],
+                    learner=max(0, seconds - sum(profile)),
+                ),
+            )
             reload_path = trace.with_name("reload.csv")
             run(0, reload_path)
             if trace.read_bytes() != reload_path.read_bytes():

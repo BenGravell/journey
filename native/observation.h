@@ -5,14 +5,15 @@
 // roll the traffic model forward with the ego holding speed and lateral offset.
 static inline void actors(const Trip *w, double anchor, float *out) {
   for (int i = 0; i < CARS; i++) {
-    int present = w->cars.x[i] < length_of(w);
+    int present = w->cars.x[i] >= 0 && w->cars.x[i] < length_of(w);
     *out++ = present;
     *out++ = present ? clip((w->cars.x[i] - anchor) / 500, -1, 1) : 0;
-    *out++ = present ? w->cars.speed[i] / 32 : 0;
+    *out++ = present ? w->cars.direction[i] * w->cars.speed[i] / 32 : 0;
     *out++ = present ? w->cars.lane[i] / 16 : 0;
   }
 }
-static inline void fr_observe(const Frenet *f, float *out) {
+static inline void fr_observe(Frenet *f, float *out) {
+  double begin = f->profiling ? now_seconds() : 0;
   const Trip *w = &f->trip;
   const double *e = road(w, w->k);
   double m = margin_at(w, w->k);
@@ -24,6 +25,9 @@ static inline void fr_observe(const Frenet *f, float *out) {
   *out++ = w->tick / (double)w->horizon;
   *out++ = clip((length_of(w) - w->station) / 2000, 0, 1);
   *out++ = w->van;
+  if (f->profiling)
+    f->elapsed[1] += now_seconds() - begin;
+  begin = f->profiling ? now_seconds() : 0;
   // First occupied node at each forecast time.
   int offsets[] = {0, 10, 30, 50};
   for (int h = 0; h < 4; h++) {
@@ -36,6 +40,9 @@ static inline void fr_observe(const Frenet *f, float *out) {
     }
     *out++ = distance / 160;
   }
+  if (f->profiling)
+    f->elapsed[2] += now_seconds() - begin;
+  begin = f->profiling ? now_seconds() : 0;
   double look[] = {0, 10, 25, 50, 100, 160};
   double along = w->station - (w->k ? w->end[w->k - 1] : 0);
   double x = e[X] + along * e[DX] - w->lane * e[DY],
@@ -50,13 +57,16 @@ static inline void fr_observe(const Frenet *f, float *out) {
     *out++ = (e[DX] * dy - e[DY] * dx) / 200;
     *out++ = e[DX] * r[DX] + e[DY] * r[DY];
     *out++ = e[DX] * r[DY] - e[DY] * r[DX];
-    *out++ = -margin_at(w, k) / 16;
-    *out++ = margin_at(w, k) / 16;
+    *out++ = right_limit(w, k) / 16;
+    *out++ = left_limit(w, k) / 16;
     *out++ = r[LIMIT] / 32;
     *out++ = r[LANES] / 3;
     *out++ = pavement(w, k) > 0;
     *out++ = (r[CROSS] + 2 * r[JUNCTION]) / 3;
   }
+  if (f->profiling)
+    f->elapsed[1] += now_seconds() - begin;
+  begin = f->profiling ? now_seconds() : 0;
   Trip predicted = *w;
   for (int h = 0, step = 0; h < 4; h++) {
     for (; step < offsets[h]; step++) {
@@ -68,4 +78,6 @@ static inline void fr_observe(const Frenet *f, float *out) {
     actors(&predicted, w->station, out);
     out += 4 * CARS;
   }
+  if (f->profiling)
+    f->elapsed[2] += now_seconds() - begin;
 }

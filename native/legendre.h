@@ -16,7 +16,9 @@ typedef struct {
 struct Frenet {
   Trip trip;
   Motion plan;
-  double lateral_v, lateral_a, reward;
+  double lateral_v, lateral_a, reward, stall_cost;
+  int training_horizon, profiling;
+  double elapsed[3];
   unsigned next;
   Accelerate apply;
 };
@@ -62,7 +64,8 @@ static inline Axis lateral(double p, double v, double end, double speed,
   return axis(p, v, dv - k * c1 / 3, c1, c2, c3, k);
 }
 static inline Sample longitudinal(const Motion *m, double t) {
-  if (t < m->stop) return sample_axis(&m->s, t);
+  if (t < m->stop)
+    return sample_axis(&m->s, t);
   return (Sample){sample_axis(&m->s, m->stop).p, 0, 0};
 }
 static inline int station_plan(Motion *m, const Trip *w, const double *u,
@@ -72,14 +75,14 @@ static inline int station_plan(Motion *m, const Trip *w, const double *u,
               2 * scale * u[1], 2 * scale * u[2], 2 * scale * u[3], .8 * u[4]);
   m->stop = 6;
   double last = w->station;
-  for (int i = 0; i <= 50; i++) {
-    double t = i / 10.;
+  for (int i = 0; i <= 100; i++) {
+    double t = i / 20.;
     Sample s = sample_axis(&m->s, t);
     if (s.a < -brake - 1e-8 || s.a > drive + 1e-8 ||
         s.v > (w->van ? 23 : 32) + 1e-8)
       return 0;
     if (s.v < 0 || (s.v == 0 && s.a < 0)) {
-      double lo = fmax(0, t - .1), hi = t;
+      double lo = fmax(0, t - .05), hi = t;
       for (int j = 0; j < 40; j++) {
         double mid = (lo + hi) * .5;
         if (sample_axis(&m->s, mid).v > 0)
@@ -90,22 +93,41 @@ static inline int station_plan(Motion *m, const Trip *w, const double *u,
       m->stop = lo;
       break;
     }
-    if (s.p < last - 1e-8) return 0;
+    if (s.p < last - 1e-8)
+      return 0;
     last = s.p;
   }
   return 1;
 }
+static inline int inside(const Trip *w, int k, double d) {
+  return d >= right_limit(w, k) - 1e-7 && d <= left_limit(w, k) + 1e-7;
+}
 static inline int fits(const Trip *w, const Motion *m) {
   int k = w->k;
-  for (int i = 0; i <= 50; i++) {
-    double t = i / 10.;
+  for (int i = 0; i <= 200; i++) {
+    double t = i / 40.;
     Sample s = longitudinal(m, t), d = sample_axis(&m->d, t);
-    if (fabs(d.a) > 3.000001 || fabs(d.v) > 2.500001) return 0;
-    int end = segment(w, k, s.p);
-    for (; k <= end; k++)
-      if (fabs(d.p) > margin_at(w, k) + 1e-7) return 0;
-    k = end;
-    if (s.p >= length_of(w)) break;
+    if (fabs(d.a) > 3.000001 || fabs(d.v) > 2.500001)
+      return 0;
+    // Check both sides of each width change, even on sub-sample edges.
+    while (k + 1 < w->n && s.p >= w->end[k]) {
+      double lo = (i - 1) / 40., hi = t;
+      for (int j = 0; j < 20; j++) {
+        double mid = (lo + hi) / 2;
+        if (longitudinal(m, mid).p < w->end[k])
+          lo = mid;
+        else
+          hi = mid;
+      }
+      double offset = sample_axis(&m->d, hi).p;
+      if (!inside(w, k, offset) || !inside(w, k + 1, offset))
+        return 0;
+      k++;
+    }
+    if (!inside(w, k, d.p))
+      return 0;
+    if (s.p >= length_of(w))
+      break;
   }
   return 1;
 }
@@ -113,18 +135,22 @@ static inline Motion choose(Frenet *f, const float *actions) {
   Trip *w = &f->trip;
   Motion m;
   double u[FR_ACTIONS];
-  for (int i = 0; i < FR_ACTIONS; i++) u[i] = clip(actions[i], -1, 1);
+  for (int i = 0; i < FR_ACTIONS; i++)
+    u[i] = clip(actions[i], -1, 1);
   double scales[] = {1, .5, .25, 0};
   w->invalid = 0;
   m.age = 0;
   for (int i = 0; i < 4; i++) {
-    if (!station_plan(&m, w, u, scales[i])) continue;
+    if (!station_plan(&m, w, u, scales[i]))
+      continue;
     double end = longitudinal(&m, 5).p;
-    double target = u[5] * margin_at(w, segment(w, w->k, end));
+    int k = segment(w, w->k, end);
+    double right = right_limit(w, k), left = left_limit(w, k);
+    double center = (left + right) / 2, target = u[5] * (left - right) / 2;
     for (int j = 0; j < 4; j++) {
       double a = scales[j];
-      m.d = lateral(w->lane, f->lateral_v, a * target, a * u[6], a * u[7],
-                    a * u[8], .8 * u[9]);
+      m.d = lateral(w->lane, f->lateral_v, center + a * target, a * u[6],
+                    a * u[7], a * u[8], .8 * u[9]);
       if (fits(w, &m)) {
         w->invalid = i || j;
         return m;
@@ -132,7 +158,8 @@ static inline Motion choose(Frenet *f, const float *actions) {
     }
   }
   w->invalid = 1;
-  if (f->plan.age < 50) return f->plan;
+  if (f->plan.age < 50)
+    return f->plan;
   // Emergency stop when a new curve cannot fit and the previous one expired.
   double brake[FR_ACTIONS] = {-1};
   station_plan(&m, w, brake, 1);
@@ -159,11 +186,13 @@ static inline double execute(Frenet *f, const float *actions) {
   w->station = clip(s.p, before, length_of(w));
   w->speed = fmax(0, s.v);
   w->accel = s.a;
-  double m = margin_at(w, segment(w, w->k, w->station));
-  w->lane = clip(d.p, -m, m);
+  int k = segment(w, w->k, w->station);
+  w->lane = clip(d.p, right_limit(w, k), left_limit(w, k));
   f->lateral_v = d.v;
   f->lateral_a = d.a;
-  f->reward = city_finish(w, before, old, e, 0) - .005 * d.a * d.a;
+  f->reward = city_finish(w, before, old, e, d.v, 0) - .005 * d.a * d.a;
+  // Taper the idle cost to zero at 3 m/s to preserve slow approaches.
+  f->reward -= f->stall_cost * fmax(0, 1 - w->speed / 3);
   return f->reward;
 }
 static inline void fr_trace(const Frenet *f, double *out) {

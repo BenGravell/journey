@@ -9,6 +9,12 @@ from .rltools import OUT, ROOT
 
 class FrenetTests(unittest.TestCase):
     def test_motion_and_forecast(self):
+        self.compile_and_run("frenet_test")
+
+    def test_traffic(self):
+        self.compile_and_run("actors_test")
+
+    def compile_and_run(self, name):
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / "curves.exe"
             subprocess.run(
@@ -19,7 +25,7 @@ class FrenetTests(unittest.TestCase):
                     "-O3",
                     "-ffp-contract=off",
                     "-fopenmp-simd",
-                    ROOT / "native/frenet_test.c",
+                    ROOT / "native" / (name + ".c"),
                     "-lm",
                     "-o",
                     exe,

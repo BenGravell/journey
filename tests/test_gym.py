@@ -28,7 +28,7 @@ class GymTests(unittest.TestCase):
             width = data[-meta["edges"] + info["start"]]
             road = obs[12:72].reshape(6, 10)
             np.testing.assert_allclose(
-                road[0, 4:6] * 16, np.array([-1, 1]) * (abs(width) / 2 - 0.9)
+                road[0, 4:6] * 16, np.array([-1, int(width > 0)]) * (abs(width) / 2 - 0.9)
             )
             self.assertEqual(road[0, 8], width > 0)
             actors = obs[72:].reshape(4, 8, 4)

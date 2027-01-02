@@ -41,6 +41,7 @@ function reference(meta, data, { start, seed, route, horizon = 600, vehicle = 'c
       lanes,
       cross,
       junction,
+      width: Math.abs(data[data.length - meta.edges + id]),
       from,
       to,
       id,
@@ -69,18 +70,27 @@ function reference(meta, data, { start, seed, route, horizon = 600, vehicle = 'c
     id = next;
   }
   const at = (s) => path.find((e) => e.end > s) ?? path.at(-1);
-  function hazard(e, time) {
+  function crossing(e, time) {
     const phase = ((mix(seed + e.to) + time) >>> 0) % 120;
-    if (e.cross && phase < 30) return 1;
-    if (e.cross && phase >= 60 && phase < 73) return 2;
-    return e.junction && phase >= 85 && phase < 110 ? 3 : 0;
+    let start, duration, halfLength, type;
+    if (e.cross && phase < 30) {
+      [start, duration, halfLength, type] = [0, 29, 0.35, 1];
+    } else if (e.cross && phase >= 60 && phase < 73) {
+      [start, duration, halfLength, type] = [60, 12, 0.9, 2];
+    } else if (e.junction && phase >= 85 && phase < 110) {
+      [start, duration, halfLength, type] = [85, 24, 2.3, 3];
+    } else return null;
+    const span = e.width / 2 + halfLength;
+    const d = -span + (2 * span * (phase - start)) / duration;
+    return { type, x: e.x + e.len * e.dx - d * e.dy, y: e.y + e.len * e.dy + d * e.dx };
   }
 
-  return { path, at, hazard, plans: [] };
+  return { path, at, crossing, plans: [] };
 }
 
 export function verify(meta, data, log, wasm) {
   if (
+    log.format !== 2 ||
     log.task !== 'Journey-v0' ||
     log.graph !== meta.hash ||
     !Array.isArray(log.actions) ||
@@ -124,6 +134,5 @@ export function verify(meta, data, log, wasm) {
       throw Error('Replay mismatch at tick ' + (i + 1));
   });
   if (!log.frames.at(-1)[8]) throw Error('Incomplete recording');
-  const { path, at, hazard, plans } = sim;
-  return { path, at, hazard, plans };
+  return sim;
 }

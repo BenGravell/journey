@@ -11,14 +11,14 @@ Each axis uses acceleration a(t) = Σ cᵢ Pᵢ(z), for Legendre degrees 0 throu
 | 0 | Station P₀. Scale negative inputs by 6 and positive inputs by 3 m/s². Vans use 4.8 and 1.65. |
 | 1–3 | Station P₁ through P₃, each scaled by 2 m/s² |
 | 4 | Station skew k, scaled by 0.8 |
-| 5 | Terminal lateral position across the road, −1 right to +1 left |
+| 5 | Terminal lateral position across the legal travel side, −1 right to +1 left |
 | 6 | Terminal lateral speed in m/s |
 | 7–8 | Lateral P₂ and P₃ in m/s² |
 | 9 | Lateral skew k, scaled by 0.8 |
 
-Gym accepts finite values in [−1, 1]. The native RLtools adapter passes Gaussian samples and the kernel clips each component. The lateral solver chooses P₀ and P₁ to match terminal offset and speed. Offset scales with the terminal segment's usable half-width, half the mapped or estimated street width minus 0.9 m for the car. Two-way streets include both directions. Zero targets the centreline.
+Gym accepts finite values in [−1, 1]. The native RLtools adapter passes Gaussian samples and the kernel clips each component. The lateral solver chooses P₀ and P₁ to match terminal offset and speed. For width W, the car centre has a margin M = W/2 − 0.9 m. The legal interval is [−M, M] on one-way streets and [−M, 0] on two-way streets. Zero targets the midpoint of the terminal segment’s legal interval. The limits apply to the centre, so a car near the divider can still overlap opposing traffic.
 
-The simulator checks sampled speed, acceleration and pavement clearance. It tries scales 1, ½, ¼ and 0, continues a previously feasible tail when available and otherwise brakes. Lateral speed and acceleration limits are 2.5 m/s and 3 m/s². Station speed is capped at 32 m/s for cars and 23 for vans. These are sample checks. They do not prove continuous clearance or collision avoidance. Acceleration can change at replan boundaries.
+The simulator checks station speed and acceleration at 20 Hz and lateral motion and clearance at 40 Hz. At each segment boundary it also checks the offset against both adjacent segments. It tries scales 1, ½, ¼ and 0, continues a previously feasible tail when available and otherwise brakes. Lateral speed and acceleration limits are 2.5 m/s and 3 m/s². Station speed is capped at 32 m/s for cars and 23 for vans. These are sample checks. They do not prove continuous clearance or collision avoidance. Acceleration can change at replan boundaries.
 
 ## Observation
 
@@ -28,21 +28,27 @@ The 200 float32 inputs use zero-based offsets. Distances are in metres and rates
 |---|---|
 | 0–7 | Speed / 32, lateral offset / usable half-width, acceleration / 6, lateral speed / 2.5, lateral acceleration / 3, elapsed fraction, remaining distance / 2000 capped at 1, van flag |
 | 8–11 | Distance to nearest occupied crossing or junction within 160 m / 160 at 0, 1, 3 and 5 seconds. One means none within range. |
-| 12–71 | Six rows at 0, 10, 25, 50, 100 and 160 m ahead, clamped to route end. Each row gives forward and left coordinates of the road centre relative to ego / 200, heading cosine and sine relative to the current segment, signed right and left car-centre limits relative to the road centre / 16, class speed / 32, directional lane count / 3, one-way flag and (crossing + 2 × junction) / 3. |
-| 72–199 | Four times (0, 1, 3, 5 s) × eight persistent vehicle slots × four fields. Presence, station relative to current ego / 500 clipped to ±1, speed / 32 and lateral position / 16. Absent slots are zero. |
+| 12–71 | Six rows at 0, 10, 25, 50, 100 and 160 m ahead, clamped to route end. Each row gives forward and left coordinates of the road centre relative to ego / 200, heading cosine and sine relative to the current segment, signed right and left legal car-centre limits relative to the road centre / 16, class speed / 32, directional lane count / 3, one-way flag and (crossing + 2 × junction) / 3. |
+| 72–199 | Four times (0, 1, 3, 5 s) × eight persistent vehicle slots × four fields. Presence, station relative to current ego / 500 clipped to ±1, signed speed / 32 and lateral position / 16. Negative speeds indicate oncoming traffic. Absent slots are zero. |
 
-Forecasting copies the current traffic state and runs the reactive car-following model with ego maintaining its speed and offset. A different ego action can change the outcome. Crossing occupancy uses scheduled phases. No future policy commands enter the observation.
+Forecasting copies the current traffic state and runs the reactive car-following model with ego maintaining its speed and offset. A different ego action can change the outcome. Crossing actors follow deterministic, node-seeded paths. No future policy commands enter the observation.
 
-Reward is half the distance advanced, less penalties for overspeed, longitudinal and lateral acceleration, sideways motion and adjusted commands. Arrival earns 100 and contact costs 100. Default episodes end after 600 ticks. Ten fixed evaluation starts are excluded from random training starts.
+Reward is half the distance advanced, less penalties for overspeed, longitudinal and lateral acceleration, sideways motion and adjusted commands. A low-speed penalty subtracts 0.15 × max(0, 1 − speed / 3) per tick. Arrival earns 100 and contact costs 100. Default episodes end after 600 ticks. Ten fixed evaluation starts are excluded from random training starts.
+
+## Traffic and contact
+
+Odd-numbered vehicle slots on two-way roads start on the opposite side and travel toward the ego. They leave the modeled route before entering a one-way segment. The eight slots retain their identities. The follower model considers leaders moving in the same direction and treats an active crossing as a stop point.
+
+A node clock with a 120-tick cycle drives a pedestrian for 30 ticks and a cyclist for 13 ticks at mapped crossings, and a crossing car for 25 ticks at junctions. Each active actor moves across the street at a constant rate from one edge to the other. The simulator tests oriented rectangles in world coordinates after each step. The ego heading follows its velocity, with the road tangent used at rest. Cars use 4.6 × 1.8 m rectangles. Contact codes 1–3 identify crossing actors and 4–11 identify vehicle slots.
+
+## File formats
+
+The environment ID remains `Journey-v0`. Continuous recordings use top-level `format: 2` and 56 values per frame. The velocity fields in the eight car triples (indices 16–39) are signed. The offline viewer checks the format, graph hash and every frame against WebAssembly. RLtools actors use the header `Journey-v0/2/200-64-64-10/relu`. Rebuild the simulator before loading a new actor. Earlier continuous recordings and actors use different control and traffic semantics.
 
 ## Capabilities still missing
 
-- The story expert evaluates a richer road and actor model across twelve story legs. The graph task lacks explicit oncoming vehicles, individual pedestrian and cyclist trajectories, emergency-mode behavior, expert scores and matched expert demonstrations. Crossing windows approximate occupancy. The full pavement target can enter opposing lanes without facing opposing traffic.
-- Freeway used oriented vehicle collision checks. The graph uses station and lateral separation. Sparse geometry can miss narrow features. The class speed target is an approximation. There is no explicit wrong-way penalty.
-- Constant hard braking is representable again. Exact coverage of every expert primitive and equality of policy performance remain unverified. The learner can stall to avoid the collision cost.
-- The old native PufferLib evaluator, parallel JavaScript workers, preview controller, automated curricula and parameter sweeps were tied to removed tasks. Continuous Python buffer adapters remain. Rebuild throughput and scenario comparisons on this task before comparing learning speed.
-- Prior policies, observation layouts and training replays are incompatible. Kinegami uses the separate story planner, dictionary, CSS and viewer.
+The graph model uses straight segments with class speed targets. The story expert uses a smoothed reference, different road geometry, emergency-mode behavior and candidate scores. The matched coverage test isolates the motion model on a fixed-width equivalent of each opening road. It leaves out traffic interactions and changes in road geometry.
 
-## First CPU check
+Crossing paths are scripted, and the graph task has no independent junction routing or priority negotiation. Vehicle contact is sampled at 10 Hz. Forecasts use a constant-speed ego assumption, and the eight traffic slots can leave the route without replacement. Stalling remains possible.
 
-A seed-23 run of 65,536 transitions took 21.98 seconds of training (about 2,982 transitions/s). It reproduced all ten evaluation recordings after actor reload and in WebAssembly. Nine timed out, one collided and none arrived. This single run is a correctness check. It does not establish a driving-quality improvement.
+See the [Phase 12 results](phase12.md) for the held-out comparison, timing breakdown and expert coverage.

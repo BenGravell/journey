@@ -121,7 +121,9 @@ class JourneyEnv(gym.Env):
         config = dict(
             start=self.lib.fr_start(self.world), seed=self.lib.fr_seed(self.world), **extra
         )
-        self.log = dict(task=TASK, graph=atlas()[0]["hash"], config=config, actions=[], frames=[])
+        self.log = dict(
+            format=2, task=TASK, graph=atlas()[0]["hash"], config=config, actions=[], frames=[]
+        )
         self.done = False
         return obs, config.copy()
 
